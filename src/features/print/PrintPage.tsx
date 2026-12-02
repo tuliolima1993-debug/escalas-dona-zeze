@@ -13,6 +13,7 @@ import { tint } from '@/lib/utils';
 import { computeLayout, PT_TO_MM, type Layout, type Paper, type PrintModel } from './layout';
 import { buildPrintModel, pdfMeasure } from './model';
 import { FOREST, renderPdf } from './pdf';
+import { buildDocModel, renderAttendancePdf, renderTermPdf } from './docs';
 import { useMonthView } from '../schedule/lookups';
 import { hasErrors } from '@/domain/validate';
 import { CalendarX2 } from 'lucide-react';
@@ -113,7 +114,7 @@ function ScaledSheet({ model, layout }: { model: PrintModel; layout: Layout }) {
   );
 }
 
-export function PrintPage() {
+function ScheduleSheet() {
   const { s, year, month } = useSnapshot();
   const [paper, setPaper] = useState<Paper>(s.settings.print.paper);
   const [fullscreen, setFullscreen] = useState(false);
@@ -197,6 +198,105 @@ export function PrintPage() {
       </Dialog>
 
       {hasTeam && createPortal(<div id="print-root" aria-hidden className="pointer-events-none fixed left-[-10000px] top-0 print:static"><PrintSheet model={model} layout={layout} /></div>, document.body)}
+    </div>
+  );
+}
+
+
+type DocKind = 'escala' | 'presenca' | 'termo';
+
+/** Impressão: escala do quadro de avisos + documentos de apoio (lista de presença e termo de ciência). */
+export function PrintPage() {
+  const [kind, setKind] = useState<DocKind>('escala');
+  return (
+    <div>
+      <div className="mb-5 overflow-x-auto">
+        <TabsRoot value={kind} onValueChange={(v) => setKind(v as DocKind)}>
+          <TabsList>
+            <TabsTrigger value="escala">Escala (quadro de avisos)</TabsTrigger>
+            <TabsTrigger value="presenca">Lista de presença</TabsTrigger>
+            <TabsTrigger value="termo">Termo de ciência</TabsTrigger>
+          </TabsList>
+        </TabsRoot>
+      </div>
+      {kind === 'escala' ? <ScheduleSheet /> : <SupportDoc key={kind} kind={kind} />}
+    </div>
+  );
+}
+
+function SupportDoc({ kind }: { kind: 'presenca' | 'termo' }) {
+  const { s, year, month } = useSnapshot();
+  const { days } = useMonthView(year, month);
+  const storageKey = `dzc-autorizados-${year}-${month}`;
+  const [authorized, setAuthorized] = useState<string[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem(storageKey) ?? '[]'); } catch { return []; }
+  });
+  const [blank, setBlank] = useState(kind === 'presenca' ? 2 : 1);
+  useEffect(() => {
+    try { setAuthorized(JSON.parse(sessionStorage.getItem(storageKey) ?? '[]')); } catch { setAuthorized([]); }
+  }, [storageKey]);
+  const toggle = (id: string) => {
+    const next = authorized.includes(id) ? authorized.filter((x) => x !== id) : [...authorized, id];
+    setAuthorized(next);
+    try { sessionStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* noop */ }
+  };
+
+  const model = useMemo(() => buildDocModel(s, year, month, kind === 'presenca' ? authorized : []), [s, year, month, authorized, kind]);
+  const pdf = useMemo(() => (kind === 'presenca' ? renderAttendancePdf(model, blank) : renderTermPdf(model, blank)).doc, [model, kind, blank]);
+  const url = useMemo(() => URL.createObjectURL(pdf.output('blob')), [pdf]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const fileName = `${kind === 'presenca' ? 'lista-presenca' : 'termo-ciencia'}-${year}-${String(month).padStart(2, '0')}.pdf`;
+  const hasTeam = days.some((d) => d.members.some((m) => m.employeeId));
+  const scheduledIds = new Set(model.people.filter((p) => !p.authorizedOnly).map((p) => p.id));
+  const candidates = s.employees.filter((e) => e.status === 'active' && !scheduledIds.has(e.id));
+
+  return (
+    <div>
+      <PageHeader
+        title={kind === 'presenca' ? 'Lista de presença dos sábados' : 'Termo de ciência da escala'}
+        description={kind === 'presenca'
+          ? 'Uma folha por mês: entrada, saída e rubrica em cada sábado. As datas de cada escalado vêm destacadas.'
+          : 'Uma folha por mês: declaração de ciência e concordância com a escala, com espaço para a assinatura de cada escalado.'}
+        actions={<MonthPicker />}
+      />
+      {!hasTeam ? (
+        <EmptyState icon={<CalendarX2 className="h-6 w-6" />} title={`Sem escala para ${monthLabel(year, month)}`} description="Monte e salve a escala do mês para gerar este documento." />
+      ) : (
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <Card className="min-w-0 overflow-hidden bg-slate-100/80 p-3">
+            <iframe title="Prévia do documento" src={url} className={kind === 'presenca' ? 'aspect-[297/210] w-full rounded-lg bg-white' : 'aspect-[210/297] w-full max-w-3xl rounded-lg bg-white mx-auto block'} />
+          </Card>
+          <div className="space-y-3">
+            <Button className="w-full" size="lg" onClick={() => window.open(url, '_blank')}><Printer />Abrir para imprimir</Button>
+            <Button className="w-full" variant="secondary" size="lg" onClick={() => { pdf.save(fileName); toast.success('PDF gerado.'); }}><FileDown />Baixar PDF</Button>
+            <Card className="space-y-3 p-4 text-sm">
+              <label className="flex items-center justify-between gap-3">
+                <span className="font-semibold">Linhas em branco</span>
+                <select className="h-9 rounded-lg border border-border bg-white px-2" value={blank} onChange={(e) => setBlank(+e.target.value)}>
+                  {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <p className="text-xs text-muted-foreground">{model.people.filter((p) => !p.authorizedOnly).length} escalado(s) no mês · {model.days.length} data(s).</p>
+            </Card>
+            {kind === 'presenca' && (
+              <Card className="p-4 text-sm">
+                <p className="font-bold">Autorização prévia</p>
+                <p className="mb-2 text-xs text-muted-foreground">Inclua quem pode entrar aos sábados mesmo sem estar escalado.</p>
+                <div className="max-h-64 space-y-1 overflow-y-auto">
+                  {candidates.map((e) => (
+                    <label key={e.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-slate-50">
+                      <input type="checkbox" className="h-4 w-4 accent-emerald-700" checked={authorized.includes(e.id)} onChange={() => toggle(e.id)} />
+                      <span className="truncate">{e.shortName}</span>
+                    </label>
+                  ))}
+                  {candidates.length === 0 && <p className="text-xs text-muted-foreground">Todos os colaboradores ativos já estão escalados.</p>}
+                </div>
+              </Card>
+            )}
+            <p className="text-xs text-muted-foreground">Na impressora: papel A4 {kind === 'presenca' ? 'paisagem' : 'retrato'}, escala 100% (“Tamanho real”). Observações internas nunca são impressas.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
