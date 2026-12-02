@@ -139,6 +139,14 @@ describe('motor de geração', () => {
     expect(Math.max(...countsOf(jan)) - Math.min(...countsOf(jan))).toBeLessThanOrEqual(1);
   });
 
+  it('limite individual: pessoa marcada para vir só 1 vez no mês', () => {
+    const s = seedSnapshot();
+    s.employees.find((e) => e.id === 'em-emerson')!.maxPerMonth = 1;
+    const r = gen(s, NOV, { maxPerMonth: 3 });
+    expect(r.distribution.find((d) => d.employeeId === 'em-emerson')!.month).toBe(1);
+    expect(r.filled).toBe(16);
+  });
+
   it('12. limite de quatro passageiros: nunca gera nem aceita mais que 4', () => {
     const r = gen(seedSnapshot(), NOV, { idealPerDay: 6 }); // ideal acima do limite é limitado
     for (const d of r.days) expect(d.members.length).toBeLessThanOrEqual(4);

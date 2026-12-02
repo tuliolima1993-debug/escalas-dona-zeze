@@ -44,6 +44,9 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
   const [scope, setScope] = useState<'all' | 'remaining'>(onlyRemaining ? 'remaining' : 'all');
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [draft, setDraft] = useState<ProposedDay[]>([]);
+  // Limite individual só para esta geração (ex.: fulano vem só 1 vez no mês)
+  const [caps, setCaps] = useState<Record<string, number>>({});
+  const sCaps = useMemo(() => ({ ...s, employees: s.employees.map((e) => (caps[e.id] ? { ...e, maxPerMonth: caps[e.id] } : e)) }), [s, caps]);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -62,7 +65,7 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
       balancePriority: priority, requirements: reqs.filter((r) => r.minCount > 0), availableEmployeeIds: available,
       regenerateDates: regenDates,
     };
-    const r = generateSchedule(buildGenerateInput(s, year, month, overrides));
+    const r = generateSchedule(buildGenerateInput(sCaps, year, month, overrides));
     setResult(r);
     setDraft(structuredClone(r.days));
     setConfirmReplace(false);
@@ -98,12 +101,12 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
 
   const quotas = useMemo(() => quotasFor(s, year, month), [s, year, month]);
   const previewCtx = useMemo<ValidationContext>(() => ({
-    employees: s.employees, skills: s.skills, unavailability: s.unavailability,
+    employees: sCaps.employees, skills: s.skills, unavailability: s.unavailability,
     requirements: reqs.filter((r) => r.minCount > 0),
     settings: { maxPerDay: max, idealPerDay: ideal, maxPerMonth, avoidConsecutive, startTime: start, endTime: end },
     lastWorkedBefore: lastWorkedBefore(s, monthStart(year, month)),
     quotas,
-  }), [s, reqs, max, ideal, maxPerMonth, avoidConsecutive, start, end, year, month, quotas]);
+  }), [s, sCaps, reqs, max, ideal, maxPerMonth, avoidConsecutive, start, end, year, month, quotas]);
   const noQuota = quotas ? s.employees.filter((e) => e.status === 'active' && available.includes(e.id) && !(quotas[e.id] > 0)) : [];
   const recalcQuotas = async () => {
     const { quotas: sug } = suggestQuotas(s, year, month);
@@ -114,7 +117,7 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
   };
   const capOf = (id: string) => {
     if (quotas) return quotas[id] ?? 0;
-    const e = s.employees.find((x) => x.id === id);
+    const e = sCaps.employees.find((x) => x.id === id);
     return e ? capFor(e, maxPerMonth) : maxPerMonth;
   };
 
@@ -226,6 +229,22 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
                         </p>
                       </div>
                       <div className="flex gap-1">{e.skillIds.map((id) => <Dot key={id} color={L.skillColor(id)} />)}</div>
+                      {isActive && (
+                        <select
+                          aria-label={`Máximo de vezes no mês para ${e.shortName}`}
+                          title={quotas ? 'Cota no mês (banco de participações)' : 'Máximo de vezes no mês'}
+                          className="h-8 rounded-md border border-border bg-white px-1.5 text-xs font-semibold"
+                          value={quotas ? String(quotas[e.id] ?? 0) : String(caps[e.id] ?? '')}
+                          onChange={async (ev) => {
+                            const n = Number(ev.target.value);
+                            if (quotas) await run((r) => r.setQuotas(year, month, { [e.id]: n }, true));
+                            else setCaps((c) => { const x = { ...c }; if (ev.target.value) x[e.id] = n; else delete x[e.id]; return x; });
+                          }}
+                        >
+                          {!quotas && <option value="">Até {e.maxPerMonth ?? maxPerMonth}×</option>}
+                          {(quotas ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]).map((n) => <option key={n} value={n}>{quotas ? `${n}×` : `Até ${n}×`}</option>)}
+                        </select>
+                      )}
                     </label>
                   );
                 })}
