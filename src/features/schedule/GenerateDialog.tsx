@@ -4,7 +4,7 @@ import { useSnapshot } from '@/data/DataProvider';
 import { fmtShort, monthLabel } from '@/domain/dates';
 import { checkAvailability } from '@/domain/eligibility';
 import { quotasFor } from '@/domain/stats';
-import { buildGenerateInput, resultToCommit } from '@/domain/generate-input';
+import { buildGenerateInput, resultToCommit, suggestQuotas } from '@/domain/generate-input';
 import { generateSchedule, WEIGHTS, type GenerateOptions, type GenerateResult } from '@/domain/scheduler';
 import type { BalancePriority, Requirement } from '@/domain/types';
 import { Button } from '@/components/ui/button';
@@ -75,7 +75,17 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
       return;
     }
     setSaving(true);
-    const ok = await run((r) => r.commitMonth(resultToCommit({ ...result, days: draft }, year, month)), 'Escala salva com sucesso.');
+    // Com banco de cotas: o que foi decidido na prévia vale — cotas sobem para caber os ajustes manuais
+    const raise: Record<string, number> = {};
+    if (quotas) {
+      const counts: Record<string, number> = {};
+      for (const d of draft) if (d.countsInQuota !== false) for (const m of d.members) if (m.employeeId) counts[m.employeeId] = (counts[m.employeeId] ?? 0) + 1;
+      for (const [id, n] of Object.entries(counts)) if (n > (quotas[id] ?? 0)) raise[id] = n;
+    }
+    const ok = await run(async (r) => {
+      if (Object.keys(raise).length) await r.setQuotas(year, month, raise, true);
+      await r.commitMonth(resultToCommit({ ...result, days: draft }, year, month));
+    }, Object.keys(raise).length ? 'Escala salva. Cotas ajustadas conforme a prévia.' : 'Escala salva com sucesso.');
     setSaving(false);
     if (ok) onOpenChange(false);
   };
@@ -94,6 +104,14 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
     lastWorkedBefore: lastWorkedBefore(s, monthStart(year, month)),
     quotas,
   }), [s, reqs, max, ideal, maxPerMonth, avoidConsecutive, start, end, year, month, quotas]);
+  const noQuota = quotas ? s.employees.filter((e) => e.status === 'active' && available.includes(e.id) && !(quotas[e.id] > 0)) : [];
+  const recalcQuotas = async () => {
+    const { quotas: sug } = suggestQuotas(s, year, month);
+    const used: Record<string, number> = {};
+    for (const d of currentDays) if (d.countsInQuota !== false) for (const m of d.members) if (m.employeeId) used[m.employeeId] = (used[m.employeeId] ?? 0) + 1;
+    for (const [id, n] of Object.entries(used)) sug[id] = Math.max(sug[id] ?? 0, n);
+    await run((r) => r.setQuotas(year, month, sug, true), 'Cotas recalculadas incluindo as novas pessoas.');
+  };
   const capOf = (id: string) => {
     if (quotas) return quotas[id] ?? 0;
     const e = s.employees.find((x) => x.id === id);
@@ -139,10 +157,17 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
                 </div>
               </section>
 
-              {quotasFor(s, year, month) && (
+              {quotas && (
                 <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
                   Banco de participações ativo: o preenchimento respeita exatamente a cota de cada pessoa (o limite mensal abaixo é ignorado). Datas extras usam a própria equipe e atividades.
                 </p>
+              )}
+              {quotas && noQuota.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  <p className="font-bold">Sem cota no banco de participações: {noQuota.map((e) => e.shortName).join(', ')}</p>
+                  <p className="mt-0.5 text-xs">Por isso não entram no preenchimento automático. Recalcule as cotas para incluí-las de forma equilibrada — ou adicione manualmente na prévia.</p>
+                  <Button size="sm" className="mt-2" onClick={recalcQuotas}>Recalcular cotas incluindo quem está sem cota</Button>
+                </div>
               )}
               <section className="grid gap-4 sm:grid-cols-3">
                 <Field label="Máx. de sábados por pessoa no mês"><Input type="number" min={1} max={5} value={maxPerMonth} onChange={(e) => setMaxPerMonth(+e.target.value)} /></Field>
@@ -196,6 +221,8 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
                           {L.sector.get(e.sectorId ?? '')?.name}
                           {!isActive && ` · ${checkAvailability(e, today, []).reason}`}
                           {isActive && blocked.length > 0 && ` · indisponível em ${blocked.map((d) => fmtShort(d.date)).join(', ')}`}
+                          {isActive && e.admissionDate && e.admissionDate > currentDays[0]?.date && ` · admissão em ${fmtShort(e.admissionDate)}`}
+                          {isActive && quotas && !(quotas[e.id] > 0) && <span className="font-semibold text-amber-700"> · sem cota</span>}
                         </p>
                       </div>
                       <div className="flex gap-1">{e.skillIds.map((id) => <Dot key={id} color={L.skillColor(id)} />)}</div>
