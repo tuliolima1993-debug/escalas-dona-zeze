@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Info, Sparkles, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Info, Sparkles } from 'lucide-react';
 import { useSnapshot } from '@/data/DataProvider';
 import { fmtShort, monthLabel } from '@/domain/dates';
 import { checkAvailability } from '@/domain/eligibility';
@@ -10,10 +10,14 @@ import type { BalancePriority, Requirement } from '@/domain/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Checkbox, Field, Input, Select, Switch } from '@/components/ui/form';
-import { Badge, Dot } from '@/components/ui/misc';
+import { Dot } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
-import { DayCard } from './DayCard';
-import { IssueList } from './IssueList';
+import { PreviewEditor } from './PreviewEditor';
+import { capFor } from '@/domain/eligibility';
+import { lastWorkedBefore } from '@/domain/stats';
+import { monthStart } from '@/domain/dates';
+import type { ProposedDay } from '@/domain/scheduler';
+import type { ValidationContext } from '@/domain/validate';
 import { todayISO, useLookups, useMonthView } from './lookups';
 
 export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining }: {
@@ -39,6 +43,7 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
   const [available, setAvailable] = useState<string[]>(active.map((e) => e.id));
   const [scope, setScope] = useState<'all' | 'remaining'>(onlyRemaining ? 'remaining' : 'all');
   const [result, setResult] = useState<GenerateResult | null>(null);
+  const [draft, setDraft] = useState<ProposedDay[]>([]);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -57,7 +62,9 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
       balancePriority: priority, requirements: reqs.filter((r) => r.minCount > 0), availableEmployeeIds: available,
       regenerateDates: regenDates,
     };
-    setResult(generateSchedule(buildGenerateInput(s, year, month, overrides)));
+    const r = generateSchedule(buildGenerateInput(s, year, month, overrides));
+    setResult(r);
+    setDraft(structuredClone(r.days));
     setConfirmReplace(false);
   };
 
@@ -68,7 +75,7 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
       return;
     }
     setSaving(true);
-    const ok = await run((r) => r.commitMonth(resultToCommit(result, year, month)), 'Escala salva com sucesso.');
+    const ok = await run((r) => r.commitMonth(resultToCommit({ ...result, days: draft }, year, month)), 'Escala salva com sucesso.');
     setSaving(false);
     if (ok) onOpenChange(false);
   };
@@ -78,6 +85,20 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
     result?.days.forEach((d) => d.members.forEach((x) => (m[x.key] = x.reason)));
     return m;
   }, [result]);
+
+  const quotas = useMemo(() => quotasFor(s, year, month), [s, year, month]);
+  const previewCtx = useMemo<ValidationContext>(() => ({
+    employees: s.employees, skills: s.skills, unavailability: s.unavailability,
+    requirements: reqs.filter((r) => r.minCount > 0),
+    settings: { maxPerDay: max, idealPerDay: ideal, maxPerMonth, avoidConsecutive, startTime: start, endTime: end },
+    lastWorkedBefore: lastWorkedBefore(s, monthStart(year, month)),
+    quotas,
+  }), [s, reqs, max, ideal, maxPerMonth, avoidConsecutive, start, end, year, month, quotas]);
+  const capOf = (id: string) => {
+    if (quotas) return quotas[id] ?? 0;
+    const e = s.employees.find((x) => x.id === id);
+    return e ? capFor(e, maxPerMonth) : maxPerMonth;
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -191,31 +212,8 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
             </section>
           </DialogBody>
         ) : (
-          <DialogBody className="space-y-5 bg-slate-50/60">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <Summary label="Situação" value={result.valid ? 'Válida' : 'Com conflitos'} tone={result.valid ? 'ok' : 'bad'} icon={result.valid ? <CheckCircle2 /> : <XCircle />} />
-              <Summary label="Vagas preenchidas" value={`${result.filled} de ${result.slots}`} tone={result.filled < result.slots ? 'warn' : 'ok'} />
-              <Summary label="Diferença máx. no mês" value={`${result.summary.spread} sábado(s)`} tone={result.summary.spread > 1 ? 'warn' : 'ok'} />
-              <Summary label="Sábados consecutivos" value={String(result.summary.consecutive)} tone={result.summary.consecutive ? 'warn' : 'ok'} />
-              <Summary label="Duplas repetidas" value={String(result.summary.repeatedPairs)} tone="neutral" />
-            </div>
-            {result.issues.length > 0 && <IssueList issues={result.issues} />}
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {result.days.map((d) => <DayCard key={d.date} day={d} mode="preview" reasons={reasons} issues={result.issues.filter((i) => i.date === d.date)} compact />)}
-            </div>
-            <div className="rounded-2xl border border-border bg-white p-4">
-              <p className="mb-3 text-sm font-bold">Distribuição prevista</p>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {result.distribution.map((r) => (
-                  <div key={r.employeeId} className="flex items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                    <span className="flex-1 truncate font-semibold">{r.name}</span>
-                    <span className="text-xs text-muted-foreground">histórico {r.history}</span>
-                    <Badge color={r.month === 0 ? '#64748b' : '#047857'}>{r.month} no mês</Badge>
-                  </div>
-                ))}
-              </div>
-              <p className="mt-3 text-xs text-muted-foreground">Passe o mouse sobre um nome para ver por que a pessoa foi escolhida.</p>
-            </div>
+          <DialogBody className="bg-slate-50/60">
+            <PreviewEditor s={s} draft={draft} setDraft={setDraft} ctx={previewCtx} reasons={reasons} capOf={capOf} />
           </DialogBody>
         )}
 
@@ -242,15 +240,5 @@ export function GenerateDialog({ open, onOpenChange, year, month, onlyRemaining 
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Summary({ label, value, tone, icon }: { label: string; value: string; tone: 'ok' | 'warn' | 'bad' | 'neutral'; icon?: React.ReactNode }) {
-  const tones = { ok: 'text-emerald-700', warn: 'text-amber-700', bad: 'text-red-600', neutral: 'text-slate-800' };
-  return (
-    <div className="rounded-xl border border-border bg-white px-4 py-3">
-      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
-      <p className={cn('mt-0.5 flex items-center gap-1.5 text-lg font-extrabold [&_svg]:h-5 [&_svg]:w-5', tones[tone])}>{icon}{value}</p>
-    </div>
   );
 }
