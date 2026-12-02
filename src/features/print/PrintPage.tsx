@@ -11,7 +11,7 @@ import { Badge, EmptyState, PageHeader, TabsList, TabsRoot, TabsTrigger } from '
 import { MonthPicker } from '@/components/layout/MonthPicker';
 import { tint } from '@/lib/utils';
 import { computeLayout, PT_TO_MM, type Layout, type Paper, type PrintModel } from './layout';
-import { buildPrintModel, pdfMeasure } from './model';
+import { buildPrintModel, headerShiftText, pdfMeasure } from './model';
 import { FOREST, renderPdf } from './pdf';
 import { buildDocModel, renderAttendancePdf, renderTermPdf } from './docs';
 import { useMonthView } from '../schedule/lookups';
@@ -35,7 +35,7 @@ export function PrintSheet({ model, layout: L }: { model: PrintModel; layout: La
       <div style={text({ left: mm(h.x + 8 * s), top: midY(h.y + h.h * 0.32, h.orgPt), fontSize: pt(h.orgPt), fontWeight: 700, color: '#a7f3d0', letterSpacing: mm(0.6 * s) })}>{model.org}</div>
       <div style={text({ left: mm(h.x + 8 * s), top: midY(h.y + h.h * 0.66, h.titlePt), fontSize: pt(h.titlePt), fontWeight: 700, color: '#fff' })}>{model.title}</div>
       <div style={text({ right: mm(L.W - h.x - h.w + 8 * s), top: midY(h.y + h.h * 0.38, h.monthPt), fontSize: pt(h.monthPt), fontWeight: 700, color: '#fff' })}>{model.monthLabel}</div>
-      <div style={text({ right: mm(L.W - h.x - h.w + 8 * s), top: midY(h.y + h.h * 0.75, h.shiftPt), fontSize: pt(h.shiftPt), fontWeight: 700, color: '#a7f3d0' })}>HORÁRIO: {model.shiftLabel}</div>
+      <div style={text({ right: mm(L.W - h.x - h.w + 8 * s), top: midY(h.y + h.h * 0.75, h.shiftPt), fontSize: pt(h.shiftPt), fontWeight: 700, color: '#a7f3d0' })}>{headerShiftText(model.shiftLabel)}</div>
 
       {L.cards.map((c) => {
         const rowsTop = c.y + c.headH + c.pad * 0.6;

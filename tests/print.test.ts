@@ -87,3 +87,25 @@ describe('14. impressão A4 e A3 sem conteúdo cortado', () => {
     expect(doc.getNumberOfPages()).toBe(1);
   });
 });
+
+describe('horário do cabeçalho acompanha as datas', () => {
+  it('todas as datas 14h–16h: cabeçalho mostra 14h às 16h e cartões não repetem', async () => {
+    const { updateWorkDay } = await import('../src/domain/mutations');
+    let s = scheduleFor(2026, 12);
+    for (const d of ['2026-12-05', '2026-12-12', '2026-12-19', '2026-12-26']) s = updateWorkDay(s, d, { startTime: '14:00', endTime: '16:00' });
+    const model = buildPrintModel(s, 2026, 12, 'A4');
+    expect(model.shiftLabel).toBe('14h às 16h');
+    const { layout } = renderPdf(model, 4);
+    expect(layout.cards.every((c) => !c.shiftDiffers)).toBe(true);
+  });
+  it('horários diferentes: cabeçalho genérico e cada cartão com o seu', async () => {
+    const { updateWorkDay } = await import('../src/domain/mutations');
+    let s = scheduleFor(2026, 12);
+    s = updateWorkDay(s, '2026-12-19', { startTime: '14:00', endTime: '16:00' });
+    const model = buildPrintModel(s, 2026, 12, 'A4');
+    expect(model.shiftLabel).toBe('');
+    const { layout, doc } = renderPdf(model, 4);
+    expect(layout.cards.every((c) => c.shiftDiffers)).toBe(true);
+    expect(doc.getNumberOfPages()).toBe(1);
+  });
+});

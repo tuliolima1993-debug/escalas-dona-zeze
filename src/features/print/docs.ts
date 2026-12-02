@@ -9,6 +9,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { fmtShift, fmtShort, fromISO, monthLabel } from '@/domain/dates';
 import { dayViewsFor } from '@/domain/stats';
+import { commonShift, headerShiftText } from './model';
 import type { Snapshot } from '@/domain/types';
 
 const GREEN: [number, number, number] = [6, 78, 59];
@@ -29,7 +30,7 @@ export interface DocModel {
   year: number;
   month: number;
   monthText: string; // "DEZEMBRO DE 2026"
-  shift: string; // "06h às 09h"
+  shift: string; // "06h às 09h" — vazio quando as datas têm horários diferentes
   days: { date: string; label: string; extra: boolean; shift: string }[];
   people: DocPerson[];
 }
@@ -55,7 +56,7 @@ export function buildDocModel(s: Snapshot, year: number, month: number, authoriz
     year,
     month,
     monthText: monthLabel(year, month).toUpperCase(),
-    shift: fmtShift(s.settings.startTime, s.settings.endTime),
+    shift: commonShift(days.map((d) => fmtShift(d.startTime, d.endTime)), fmtShift(s.settings.startTime, s.settings.endTime)),
     days: days.map((d) => ({
       date: d.date,
       extra: d.kind === 'extra',
@@ -91,7 +92,7 @@ function header(doc: jsPDF, W: number, m: number, title: string, model: DocModel
   doc.text(model.monthText, W - m - 6, m + h * 0.38, { baseline: 'middle', align: 'right' });
   doc.setFontSize(10);
   doc.setTextColor(167, 243, 208);
-  doc.text(`HORÁRIO: ${model.shift}`, W - m - 6, m + h * 0.75, { baseline: 'middle', align: 'right' });
+  doc.text(headerShiftText(model.shift), W - m - 6, m + h * 0.75, { baseline: 'middle', align: 'right' });
 }
 
 /** Lista de presença dos sábados — A4 paisagem, uma página. */
@@ -225,7 +226,7 @@ export function renderTermPdf(model: DocModel, blankRows = 1) {
   const monthHuman = monthLabel(model.year, model.month).toLowerCase();
   const text =
     `Nós, colaboradores abaixo identificados, declaramos que tomamos conhecimento da escala de trabalho aos sábados ` +
-    `do ${titleCase(model.org)} referente a ${monthHuman}, no horário de ${model.shift}, ` +
+    `do ${titleCase(model.org)} referente a ${monthHuman}, ${model.shift ? `no horário de ${model.shift}` : 'nos horários indicados para cada data'}, ` +
     `e que estamos cientes e de acordo com as datas em que fomos escalados, conforme relacionado abaixo. ` +
     `Eventuais trocas ou substituições serão comunicadas previamente à coordenação.`;
   const lines = doc.splitTextToSize(text, W - 2 * m);

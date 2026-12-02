@@ -8,6 +8,14 @@ import { fromISO } from '@/domain/dates';
 import type { Snapshot } from '@/domain/types';
 import type { Measure, Paper, PrintModel } from './layout';
 
+/** Horário do cabeçalho: o das datas do mês. Se as datas tiverem horários diferentes, volta vazio (cada cartão mostra o seu). */
+export function commonShift(shifts: string[], fallback: string) {
+  const u = Array.from(new Set(shifts));
+  if (u.length === 0) return fallback;
+  return u.length === 1 ? u[0] : '';
+}
+export const headerShiftText = (shift: string) => (shift ? `HORÁRIO: ${shift}` : 'HORÁRIO CONFORME CADA DATA');
+
 /** Monta o conteúdo do quadro de avisos — somente informações operacionais (sem observações internas). */
 export function buildPrintModel(s: Snapshot, year: number, month: number, paper: Paper): PrintModel {
   const skills = [...s.skills].filter((k) => k.active).sort((a, b) => a.sortOrder - b.sortOrder);
@@ -18,7 +26,7 @@ export function buildPrintModel(s: Snapshot, year: number, month: number, paper:
     org: s.settings.orgName.toUpperCase(),
     title: 'ESCALA DE TRABALHO — SÁBADOS',
     monthLabel: monthLabel(year, month).replace(' de ', ' ').toUpperCase(),
-    shiftLabel: fmtShift(s.settings.startTime, s.settings.endTime),
+    shiftLabel: commonShift(days.map((d) => fmtShift(d.startTime, d.endTime)), fmtShift(s.settings.startTime, s.settings.endTime)),
     paper,
     showCounts: s.settings.print.showActivityCounts,
     footer: s.settings.print.footerText ?? '',

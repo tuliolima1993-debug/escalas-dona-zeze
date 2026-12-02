@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { tint } from '@/lib/utils';
 import { computeLayout, PT_TO_MM, type Layout, type PrintModel } from './layout';
-import { pdfMeasure } from './model';
+import { headerShiftText, pdfMeasure } from './model';
 
 const rgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1), 16);
@@ -38,7 +38,7 @@ export function renderPdf(model: PrintModel, emptyRowsTo: number): { doc: jsPDF;
   doc.text(model.monthLabel, h.x + h.w - 8 * s, h.y + h.h * 0.38, { baseline: 'middle', align: 'right' });
   doc.setFontSize(h.shiftPt);
   doc.setTextColor(167, 243, 208);
-  doc.text(`HORÁRIO: ${model.shiftLabel}`, h.x + h.w - 8 * s, h.y + h.h * 0.75, { baseline: 'middle', align: 'right' });
+  doc.text(headerShiftText(model.shiftLabel), h.x + h.w - 8 * s, h.y + h.h * 0.75, { baseline: 'middle', align: 'right' });
 
   for (const c of L.cards) {
     // Moldura
