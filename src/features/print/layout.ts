@@ -1,3 +1,4 @@
+import { LOGO_RATIO } from '../../lib/logo';
 /**
  * Layout de impressão compartilhado: a prévia em HTML, a impressão do navegador e o PDF
  * usam exatamente as mesmas coordenadas (em milímetros) e tamanhos de fonte (em pontos).
@@ -63,7 +64,7 @@ export const periodOf = (start: string) => {
 
 export interface Layout {
   W: number; H: number; margin: number; scale: number;
-  header: { x: number; y: number; w: number; h: number; orgPt: number; titlePt: number; monthPt: number; shiftPt: number };
+  header: { x: number; y: number; w: number; h: number; orgPt: number; titlePt: number; monthPt: number; shiftPt: number; logo: { x: number; y: number; w: number; h: number }; textX: number };
   cards: CardBox[];
   fonts: { weekdayPt: number; datePt: number; namePt: number; activityPt: number; countPt: number; notePt: number; pillPt: number; periodPt: number };
   footer: { y: number; pt: number } | null;
@@ -96,9 +97,14 @@ export function computeLayout(model: PrintModel, measure: Measure, emptyRowsTo: 
   const header = {
     x: margin, y: margin, w: W - 2 * margin, h: headerH,
     orgPt: 13 * s, titlePt: 24 * s, monthPt: 30 * s, shiftPt: 15 * s,
+    logo: { x: 0, y: 0, w: 0, h: 0 }, textX: 0,
   };
+  // Logo da Abrace à esquerda do cabeçalho
+  const logoH = headerH * 0.62;
+  header.logo = { x: header.x + 6 * s, y: header.y + (headerH - logoH) / 2, w: logoH * LOGO_RATIO, h: logoH };
+  header.textX = header.logo.x + header.logo.w + 6 * s;
   // Garante que título e mês caibam lado a lado
-  const leftMax = header.w * 0.62 - 10 * s;
+  const leftMax = header.w * 0.62 - 10 * s - (header.textX - header.x - 8 * s);
   header.titlePt = fit(model.title, leftMax, header.titlePt, 12, true, measure);
   header.orgPt = fit(model.org, leftMax, header.orgPt, 8, true, measure);
   header.monthPt = fit(model.monthLabel, header.w * 0.36 - 8 * s, header.monthPt, 14, true, measure);

@@ -4,6 +4,7 @@
  *  - Termo de ciência da escala (A4 retrato): declaração + linha de assinatura por colaborador.
  * Somente informações operacionais (nunca observações internas).
  */
+import { LOGO_ABRACE, LOGO_RATIO } from '../../lib/logo';
 import { jsPDF } from 'jspdf';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -88,13 +89,24 @@ function fitText(doc: jsPDF, text: string, maxW: number, start: number, min = 6)
 function header(doc: jsPDF, W: number, m: number, title: string, model: DocModel, h = 20) {
   doc.setFillColor(...GREEN);
   doc.roundedRect(m, m, W - 2 * m, h, 3, 3, 'F');
-  doc.setTextColor(167, 243, 208);
+  // Logo da Abrace à esquerda
+  const lh = h * 0.62, lw = lh * LOGO_RATIO;
+  doc.addImage(LOGO_ABRACE, 'PNG', m + 4, m + (h - lh) / 2, lw, lh);
+  const tx = m + 4 + lw + 4;
+  doc.setDrawColor(255, 255, 255);
+  doc.setLineWidth(0.2);
+  doc.line(tx - 2, m + 3.5, tx - 2, m + h - 3.5);
+  // mês à direita (mede antes, para o título não encostar)
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text(model.org, m + 6, m + h * 0.33, { baseline: 'middle', charSpace: 0.4 });
+  doc.setFontSize(16);
+  const monthW = doc.getTextWidth(model.monthText);
+  const textMax = W - m - 6 - monthW - 5 - tx;
+  doc.setTextColor(167, 243, 208);
+  fitText(doc, model.org, textMax, 10, 6);
+  doc.text(model.org, tx + 1, m + h * 0.33, { baseline: 'middle', charSpace: 0.3 });
   doc.setTextColor(255, 255, 255);
-  fitText(doc, title, (W - 2 * m) * 0.62, 16, 10);
-  doc.text(title, m + 6, m + h * 0.7, { baseline: 'middle' });
+  fitText(doc, title, textMax, 16, 9);
+  doc.text(title, tx + 1, m + h * 0.7, { baseline: 'middle' });
   doc.setFontSize(16);
   doc.text(model.monthText, W - m - 6, m + h * 0.38, { baseline: 'middle', align: 'right' });
   doc.setFontSize(10);
