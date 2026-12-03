@@ -45,3 +45,34 @@ describe('documentos: lista de presença e termo de ciência', () => {
     expect(json).not.toMatch(/SEGREDO|RESTRITO/);
   });
 });
+
+describe('intervalos da jornada 5x2', () => {
+  it('separa escalados (2h) e demais (1h36) por semana a partir de 16/12, em uma página', async () => {
+    const { renderIntervalPdf, intervalWeeks } = await import('../src/features/print/docs');
+    const s = month(2026, 12);
+    s.employees.push({ ...s.employees[0], id: 'em-mariana', fullName: 'Mariana Serrão', shortName: 'Mariana Serrão' });
+    const model = buildDocModel(s, 2026, 12);
+    const weeks = intervalWeeks(model, '2026-12-16');
+    expect(weeks.map((w) => w.saturday)).toEqual(['2026-12-19', '2026-12-26']);
+    expect(weeks[0].weekStart).toBe('2026-12-16'); // regra começa numa quarta
+    expect(weeks[0].weekEnd).toBe('2026-12-18');
+    expect(weeks[1].weekStart).toBe('2026-12-21');
+    for (const w of weeks) {
+      expect(w.scheduled.length + w.others.length).toBe(model.activeNames.length);
+      expect(w.others).toContain('Mariana Serrão');
+    }
+    const r = renderIntervalPdf(model, { from: '2026-12-16', longBreak: '2 horas', shortBreak: '1h36min' });
+    expect(r.doc.getNumberOfPages()).toBe(1);
+    expect(r.bottom).toBeLessThanOrEqual(r.limit + 0.01);
+    writeFileSync('test-output/intervalos-12.pdf', Buffer.from(r.doc.output('arraybuffer')));
+  });
+  it('mês inteiro na regra (5 sábados) continua em uma página', async () => {
+    const { renderIntervalPdf } = await import('../src/features/print/docs');
+    const s = month(2027, 1);
+    const r = renderIntervalPdf(buildDocModel(s, 2027, 1), { from: '2026-12-16', longBreak: '2 horas', shortBreak: '1h36min' });
+    expect(r.weeks).toHaveLength(5);
+    expect(r.doc.getNumberOfPages()).toBe(1);
+    expect(r.bottom).toBeLessThanOrEqual(r.limit + 0.01);
+    writeFileSync('test-output/intervalos-01.pdf', Buffer.from(r.doc.output('arraybuffer')));
+  });
+});

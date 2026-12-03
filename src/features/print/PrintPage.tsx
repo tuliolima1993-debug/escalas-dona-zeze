@@ -9,11 +9,11 @@ import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Badge, EmptyState, PageHeader, TabsList, TabsRoot, TabsTrigger } from '@/components/ui/misc';
 import { MonthPicker } from '@/components/layout/MonthPicker';
-import { tint } from '@/lib/utils';
+import { cn, tint } from '@/lib/utils';
 import { computeLayout, PT_TO_MM, type Layout, type Paper, type PrintModel } from './layout';
 import { buildPrintModel, headerShiftText, pdfMeasure } from './model';
 import { FOREST, renderPdf } from './pdf';
-import { buildDocModel, renderAttendancePdf, renderTermPdf } from './docs';
+import { buildDocModel, renderAttendancePdf, renderIntervalPdf, renderTermPdf } from './docs';
 import { useMonthView } from '../schedule/lookups';
 import { hasErrors } from '@/domain/validate';
 import { CalendarX2 } from 'lucide-react';
@@ -205,7 +205,7 @@ function ScheduleSheet() {
 }
 
 
-type DocKind = 'escala' | 'presenca' | 'termo';
+type DocKind = 'escala' | 'presenca' | 'termo' | 'intervalos';
 
 /** Impressão: escala do quadro de avisos + documentos de apoio (lista de presença e termo de ciência). */
 export function PrintPage() {
@@ -218,6 +218,7 @@ export function PrintPage() {
             <TabsTrigger value="escala">Escala (quadro de avisos)</TabsTrigger>
             <TabsTrigger value="presenca">Lista de presença</TabsTrigger>
             <TabsTrigger value="termo">Termo de ciência</TabsTrigger>
+            <TabsTrigger value="intervalos">Intervalos (5x2)</TabsTrigger>
           </TabsList>
         </TabsRoot>
       </div>
@@ -226,7 +227,7 @@ export function PrintPage() {
   );
 }
 
-function SupportDoc({ kind }: { kind: 'presenca' | 'termo' }) {
+function SupportDoc({ kind }: { kind: 'presenca' | 'termo' | 'intervalos' }) {
   const { s, year, month } = useSnapshot();
   const { days } = useMonthView(year, month);
   const storageKey = `dzc-autorizados-${year}-${month}`;
@@ -234,6 +235,9 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' }) {
     try { return JSON.parse(sessionStorage.getItem(storageKey) ?? '[]'); } catch { return []; }
   });
   const [blank, setBlank] = useState(kind === 'presenca' ? 2 : 1);
+  const [ivFrom, setIvFrom] = useState(() => { try { return localStorage.getItem('dzc-5x2-inicio') || '2026-12-16'; } catch { return '2026-12-16'; } });
+  const [ivLong, setIvLong] = useState('2 horas');
+  const [ivShort, setIvShort] = useState('1h36min');
   useEffect(() => {
     try { setAuthorized(JSON.parse(sessionStorage.getItem(storageKey) ?? '[]')); } catch { setAuthorized([]); }
   }, [storageKey]);
@@ -244,10 +248,14 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' }) {
   };
 
   const model = useMemo(() => buildDocModel(s, year, month, kind === 'presenca' ? authorized : []), [s, year, month, authorized, kind]);
-  const pdf = useMemo(() => (kind === 'presenca' ? renderAttendancePdf(model, blank) : renderTermPdf(model, blank)).doc, [model, kind, blank]);
+  const pdf = useMemo(() => (
+    kind === 'presenca' ? renderAttendancePdf(model, blank)
+      : kind === 'termo' ? renderTermPdf(model, blank)
+        : renderIntervalPdf(model, { from: ivFrom, longBreak: ivLong, shortBreak: ivShort })
+  ).doc, [model, kind, blank, ivFrom, ivLong, ivShort]);
   const url = useMemo(() => URL.createObjectURL(pdf.output('blob')), [pdf]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  const fileName = `${kind === 'presenca' ? 'lista-presenca' : 'termo-ciencia'}-${year}-${String(month).padStart(2, '0')}.pdf`;
+  const fileName = `${kind === 'presenca' ? 'lista-presenca' : kind === 'termo' ? 'termo-ciencia' : 'intervalos-5x2'}-${year}-${String(month).padStart(2, '0')}.pdf`;
   const hasTeam = days.some((d) => d.members.some((m) => m.employeeId));
   const scheduledIds = new Set(model.people.filter((p) => !p.authorizedOnly).map((p) => p.id));
   const candidates = s.employees.filter((e) => e.status === 'active' && !scheduledIds.has(e.id));
@@ -255,10 +263,12 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' }) {
   return (
     <div>
       <PageHeader
-        title={kind === 'presenca' ? 'Lista de presença dos sábados' : 'Termo de ciência da escala'}
+        title={kind === 'presenca' ? 'Lista de presença dos sábados' : kind === 'termo' ? 'Termo de ciência da escala' : 'Intervalos da jornada 5x2'}
         description={kind === 'presenca'
           ? 'Uma folha por mês: entrada, saída e rubrica em cada sábado. As datas de cada escalado vêm destacadas.'
-          : 'Uma folha por mês: declaração de ciência e concordância com a escala, com espaço para a assinatura de cada escalado.'}
+          : kind === 'termo'
+            ? 'Uma folha por mês: declaração de ciência e concordância com a escala, com espaço para a assinatura de cada escalado.'
+            : 'Por semana: quem está escalado para o sábado fica com intervalo de 2h (e trabalha 2h no sábado); os demais ativos ficam com 1h36min. Gerado automaticamente da escala.'}
         actions={<MonthPicker />}
       />
       {!hasTeam ? (
@@ -271,7 +281,7 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' }) {
           <div className="space-y-3">
             <Button className="w-full" size="lg" onClick={() => window.open(url, '_blank')}><Printer />Abrir para imprimir</Button>
             <Button className="w-full" variant="secondary" size="lg" onClick={() => { pdf.save(fileName); toast.success('PDF gerado.'); }}><FileDown />Baixar PDF</Button>
-            <Card className="space-y-3 p-4 text-sm">
+            <Card className={cn('space-y-3 p-4 text-sm', kind === 'intervalos' && 'hidden')}>
               <label className="flex items-center justify-between gap-3">
                 <span className="font-semibold">Linhas em branco</span>
                 <select className="h-9 rounded-lg border border-border bg-white px-2" value={blank} onChange={(e) => setBlank(+e.target.value)}>
@@ -280,6 +290,22 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' }) {
               </label>
               <p className="text-xs text-muted-foreground">{model.people.filter((p) => !p.authorizedOnly).length} escalado(s) no mês · {model.days.length} data(s).</p>
             </Card>
+            {kind === 'intervalos' && (
+              <Card className="space-y-3 p-4 text-sm">
+                <p className="font-bold">Regra do comunicado</p>
+                <label className="block"><span className="text-xs font-semibold text-slate-600">Vale a partir de</span>
+                  <input type="date" className="mt-1 h-9 w-full rounded-lg border border-border px-2" value={ivFrom}
+                    onChange={(e) => { setIvFrom(e.target.value); try { localStorage.setItem('dzc-5x2-inicio', e.target.value); } catch { /* noop */ } }} />
+                </label>
+                <label className="block"><span className="text-xs font-semibold text-slate-600">Intervalo de quem trabalha no sábado</span>
+                  <input className="mt-1 h-9 w-full rounded-lg border border-border px-2" value={ivLong} onChange={(e) => setIvLong(e.target.value)} />
+                </label>
+                <label className="block"><span className="text-xs font-semibold text-slate-600">Intervalo dos demais</span>
+                  <input className="mt-1 h-9 w-full rounded-lg border border-border px-2" value={ivShort} onChange={(e) => setIvShort(e.target.value)} />
+                </label>
+                <p className="text-xs text-muted-foreground">Entram como “demais” todos os colaboradores com situação Ativo. Quem estiver de férias ou afastado não aparece.</p>
+              </Card>
+            )}
             {kind === 'presenca' && (
               <Card className="p-4 text-sm">
                 <p className="font-bold">Autorização prévia</p>
