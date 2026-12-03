@@ -5,13 +5,13 @@
  * Somente informações operacionais (nunca observações internas).
  */
 import { LOGO_MARK, LOGO_MARK_RATIO } from '../../lib/logo';
+import { PERIOD_COLOR, periodOf } from './layout';
 import { jsPDF } from 'jspdf';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { fmtFull, fmtShift, fmtShort, fromISO, monthLabel } from '@/domain/dates';
 import { dayViewsFor } from '@/domain/stats';
 import { commonShift, headerShiftText } from './model';
-import { periodOf } from './layout';
 
 const PERIOD_RGB: Record<string, [number, number, number]> = { 'MANHÃ': [21, 94, 117], TARDE: [180, 83, 9], NOITE: [67, 56, 202] };
 import type { Snapshot } from '@/domain/types';
@@ -84,6 +84,11 @@ function fitText(doc: jsPDF, text: string, maxW: number, start: number, min = 6)
   doc.setFontSize(pt);
   while (pt > min && doc.getTextWidth(text) > maxW) doc.setFontSize((pt -= 0.25));
   return pt;
+}
+
+function hex(c: string): [number, number, number] {
+  const n = parseInt(c.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 function header(doc: jsPDF, W: number, m: number, title: string, model: DocModel, h = 20) {
@@ -366,7 +371,7 @@ export function intervalWeeks(model: DocModel, from: string) {
       const scheduled = model.people.filter((p) => p.dates.includes(d.date)).map((p) => p.name).sort((a, b) => a.localeCompare(b));
       const ids = new Set(model.people.filter((p) => p.dates.includes(d.date)).map((p) => p.id));
       const others = model.activeNames.filter((p) => !ids.has(p.id)).map((p) => p.name);
-      return { saturday: d.date, shift: d.shift, weekStart: start, weekEnd: iso(fri), scheduled, others };
+      return { saturday: d.date, shift: d.shift, start: d.start, weekStart: start, weekEnd: iso(fri), scheduled, others };
     });
 }
 
@@ -467,11 +472,12 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12.5);
     doc.setTextColor(255, 255, 255);
-    doc.text(`Semana de ${fmtShort(w.weekStart)} a ${fmtShort(w.weekEnd)}   ·   Sábado ${fmtShort(w.saturday)} (${w.shift})`, m + 4, y + head / 2, { baseline: 'middle' });
+    doc.text(`Semana de ${fmtShort(w.weekStart)} a ${fmtShort(w.weekEnd)}`, m + 4, y + head / 2, { baseline: 'middle' });
+    pill(W - m - 3, y + 1.2, head - 2.4, `SÁBADO ${fmtShort(w.saturday)}`, w.start, w.shift);
 
     const cols = [
-      { x: m + 2, title: `${opt.longBreak.toUpperCase()} DE INTERVALO — trabalham no sábado`, color: LONG, names: w.scheduled },
-      { x: m + 2 + colW + 2, title: `${opt.shortBreak.toUpperCase()} DE INTERVALO — sem sábado nesta semana`, color: SHORT, names: w.others },
+      { x: m + 2, title: `VÊM NO SÁBADO ${fmtShort(w.saturday)} — intervalo de ${opt.longBreak} na semana`, color: LONG, names: w.scheduled },
+      { x: m + 2 + colW + 2, title: `NÃO VÊM NO SÁBADO — intervalo de ${opt.shortBreak}`, color: SHORT, names: w.others },
     ];
     for (const c of cols) {
       const ty = y + head + titles / 2 + 0.3;
@@ -504,7 +510,179 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
     y += boxH + 4;
   }
   footer(true);
-  return { doc, bottom: y - 4, limit, weeks };
+  const result = { doc, bottom: y - 4, limit, weeks };
+  calendarPage();
+  return result;
+
+  /** Etiqueta "SÁBADO dd/mm | MANHÃ 06h às 09h" alinhada à direita em xr. */
+  function pill(xr: number, py: number, ph: number, label: string, start: string, shift: string) {
+    const per = periodOf(start || '06:00');
+    const col = hex(PERIOD_COLOR[per]);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    const t2 = `${per}  ${shift}`;
+    const w2 = doc.getTextWidth(t2) + 6;
+    const w1 = doc.getTextWidth(label) + 6;
+    doc.setFillColor(...col);
+    doc.roundedRect(xr - w2, py, w2, ph, ph / 2, ph / 2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.text(t2, xr - w2 / 2, py + ph / 2, { align: 'center', baseline: 'middle' });
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(xr - w2 - w1 - 1.5, py, w1, ph, ph / 2, ph / 2, 'F');
+    doc.setTextColor(...GREEN);
+    doc.text(label, xr - w2 - 1.5 - w1 / 2, py + ph / 2, { align: 'center', baseline: 'middle' });
+  }
+
+  /** Folha extra: calendário do mês (A4 paisagem) — semana com a regra do intervalo e o sábado com horário e nomes. */
+  function calendarPage() {
+    doc.addPage('a4', 'landscape');
+    const CW = 297, CH = 210, cm = 10;
+    header(doc, CW, cm, 'Cultivo Dona Zezé Conde', { ...model, org: 'CALENDÁRIO DO MÊS — JORNADA 5x2' }, 22);
+    const top = cm + 27;
+    const colsW = [29, 29, 29, 29, 29, 100, 0];
+    colsW[6] = CW - 2 * cm - colsW.slice(0, 6).reduce((a, b) => a + b, 0);
+    const xs: number[] = [];
+    colsW.reduce((x, w) => (xs.push(x), x + w), cm);
+    const names = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁBADO — QUEM VEM', 'DOM'];
+    const hh = 8;
+    doc.setFillColor(...GREEN);
+    doc.rect(cm, top, CW - 2 * cm, hh, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(255, 255, 255);
+    names.forEach((n, i) => doc.text(n, xs[i] + colsW[i] / 2, top + hh / 2, { align: 'center', baseline: 'middle' }));
+
+    // semanas (segunda a domingo) que tocam o mês
+    const first = new Date(model.year, model.month - 1, 1);
+    const last = new Date(model.year, model.month, 0);
+    const mon = new Date(first); mon.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+    const rowsStart: Date[] = [];
+    for (const d = new Date(mon); d <= last; d.setDate(d.getDate() + 7)) rowsStart.push(new Date(d));
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const legendH = 9;
+    const rowH = (CH - cm - legendH - 4 - (top + hh)) / rowsStart.length;
+    const dayMap = new Map(model.days.map((d) => [d.date, d]));
+    const whoOn = (date: string) => model.people.filter((p) => p.dates.includes(date)).map((p) => p.name).sort((a, b) => a.localeCompare(b));
+
+    const bands: { ry: number; rule: boolean; satIso: string; showOld: boolean }[] = [];
+    rowsStart.forEach((ws, r) => {
+      const ry = top + hh + r * rowH;
+      const sat = new Date(ws); sat.setDate(ws.getDate() + 5);
+      const satIso = iso(sat);
+      const rule = iso(new Date(ws.getTime() + 4 * 864e5)) >= opt.from; // a sexta já está na jornada nova
+      const satDay = dayMap.get(satIso);
+      // faixa seg–sex com a regra do intervalo
+      if (rule && satDay && !satDay.extra) {
+        doc.setFillColor(255, 247, 237);
+        doc.rect(xs[0], ry, colsW.slice(0, 5).reduce((a, b) => a + b, 0), rowH, 'F');
+      }
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(ws); d.setDate(ws.getDate() + i);
+        const di = iso(d);
+        const inMonth = d.getMonth() === model.month - 1;
+        const x = xs[i], cw = colsW[i];
+        if (!inMonth) { doc.setFillColor(241, 245, 249); doc.rect(x, ry, cw, rowH, 'F'); }
+        if (i === 6 && inMonth) { doc.setFillColor(248, 250, 252); doc.rect(x, ry, cw, rowH, 'F'); }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(i === 5 ? 15 : 12);
+        doc.setTextColor(...(inMonth ? [15, 23, 42] as [number, number, number] : [148, 163, 184] as [number, number, number]));
+        doc.text(String(d.getDate()), x + 2.5, ry + 5.5, { baseline: 'middle' });
+        const day = dayMap.get(di);
+        if (i === 5 && day && inMonth) {
+          pill(x + cw - 2.5, ry + 1.8, 7, 'SÁBADO', day.start, day.shift);
+          const ppl = whoOn(di);
+          const cols = ppl.length > 4 ? 2 : 1;
+          const per = Math.ceil(ppl.length / cols);
+          const lh = Math.min(5.6, (rowH - 12) / Math.max(per, 1));
+          const colW2 = (cw - 6) / cols;
+          ppl.forEach((n, k) => {
+            const nx = x + 3 + Math.floor(k / per) * colW2;
+            const ny = ry + 12 + (k % per) * lh;
+            doc.setFillColor(180, 83, 9);
+            doc.circle(nx + 1, ny, 0.9, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(15, 23, 42);
+            fitText(doc, n, colW2 - 5, 10.5, 6.5);
+            doc.text(n, nx + 3, ny, { baseline: 'middle' });
+          });
+          if (!ppl.length) { doc.setFontSize(10); doc.setTextColor(148, 163, 184); doc.text('Sem equipe definida', x + 3, ry + 12, { baseline: 'middle' }); }
+        } else if (day && inMonth) {
+          // data extra em dia de semana / domingo
+          doc.setFillColor(254, 226, 226);
+          doc.roundedRect(x + 1.5, ry + 9, cw - 3, rowH - 10.5, 1.5, 1.5, 'F');
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.5);
+          doc.setTextColor(153, 27, 27);
+          doc.text('DATA EXTRA', x + 3, ry + 12.5, { baseline: 'middle' });
+          doc.setFont('helvetica', 'normal');
+          doc.text(day.shift, x + 3, ry + 16.5, { baseline: 'middle' });
+          const n = whoOn(di).length;
+          doc.text(`${n} pessoa(s)`, x + 3, ry + 20.5, { baseline: 'middle' });
+        } else if (i === 6 && inMonth) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9);
+          doc.setTextColor(148, 163, 184);
+          doc.text('folga', x + cw / 2, ry + rowH / 2 + 2, { align: 'center', baseline: 'middle' });
+        }
+      }
+      bands.push({ ry, rule: !!(rule && satDay && !satDay.extra), satIso, showOld: !rule });
+    });
+    const bandW = colsW.slice(0, 5).reduce((a, b) => a + b, 0);
+    const drawBands = () => bands.forEach(({ ry, rule, satIso, showOld }) => {
+      if (rule) {
+        doc.setFillColor(255, 237, 213);
+        doc.setDrawColor(251, 191, 36);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(xs[0] + 1.5, ry + rowH - 13.5, bandW - 3, 12, 1.5, 1.5, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(180, 83, 9);
+        const t1 = `Quem vem no sábado ${fmtShort(satIso)}: intervalo de ${opt.longBreak} »`;
+        fitText(doc, t1, bandW - 6, 10.5, 7);
+        doc.text(t1, xs[0] + 3, ry + rowH - 9, { baseline: 'middle' });
+        doc.setTextColor(21, 94, 117);
+        const t2 = `Os demais: intervalo de ${opt.shortBreak}`;
+        fitText(doc, t2, bandW - 6, 10.5, 7);
+        doc.text(t2, xs[0] + 3, ry + rowH - 4, { baseline: 'middle' });
+      } else if (showOld) {
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(xs[0] + 1.5, ry + rowH - 8.5, bandW - 3, 7, 1.5, 1.5, 'F');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(148, 163, 184);
+        doc.text(`Jornada anterior (a 5x2 começa em ${fmtShort(opt.from)})`, xs[0] + 3, ry + rowH - 5, { baseline: 'middle' });
+      }
+    });
+    // grade
+    const gb = top + hh + rowsStart.length * rowH;
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.3);
+    for (let r = 0; r <= rowsStart.length; r++) doc.line(cm, top + hh + r * rowH, CW - cm, top + hh + r * rowH);
+    xs.forEach((x, i) => { if (i > 0) doc.line(x, top, x, gb); });
+    doc.rect(cm, top, CW - 2 * cm, gb - top);
+    doc.setDrawColor(...GREEN);
+    doc.setLineWidth(0.8);
+    doc.rect(xs[5], top, colsW[5], gb - top);
+    drawBands();
+    // legenda
+    const ly = gb + 4 + legendH / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    let lx = cm;
+    for (const per of ['MANHÃ', 'TARDE', 'NOITE']) {
+      doc.setFillColor(...hex(PERIOD_COLOR[per]));
+      doc.roundedRect(lx, ly - 2.8, 16, 5.6, 2.8, 2.8, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.text(per, lx + 8, ly, { align: 'center', baseline: 'middle' });
+      lx += 19;
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    const outsideTxt = outside.length ? `  ·  Fora da escala de sábado: ${opt.shortBreak} em todas as semanas.` : '';
+    const lt = `Período do sábado.  Laranja = semana de quem vem no sábado.${outsideTxt}`;
+    fitText(doc, lt, CW - cm - lx - 2, 9.5, 6.5);
+    doc.text(lt, lx + 1, ly, { baseline: 'middle' });
+  }
 
   function footer(last: boolean) {
     const fy = H - m - 2;
