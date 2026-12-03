@@ -358,141 +358,180 @@ export function intervalWeeks(model: DocModel, from: string) {
     });
 }
 
-/** Intervalos da jornada 5x2 (Unidade do Conde) — A4 retrato, uma página. */
+/** Intervalos da jornada 5x2 (Unidade do Conde) — A4 retrato, uma página, letra grande:
+ *  uma linha por pessoa, uma coluna por semana, e na célula o intervalo daquela semana. */
 export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   doc.setProperties({ title: `Intervalos 5x2 — ${model.monthText}` });
-  const W = 210, H = 297, m = 12;
+  const W = 210, H = 297, m = 10;
   header(doc, W, m, 'INTERVALOS — JORNADA 5x2', model, 22);
   let y = m + 30;
 
-  // Regras (conforme comunicado da Gestão de Pessoas)
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(12);
   doc.setTextColor(4, 120, 87);
-  doc.text(`UNIDADE DO CONDE — a partir de ${fmtFull(opt.from)} (escala 5x2, 42 horas semanais)`, m, y);
-  y += 5.5;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(30, 41, 59);
-  const rules = [
-    `Escalados para o sábado: intervalo diário de ${opt.longBreak} de segunda a sexta-feira e ${'2 horas'} de trabalho no sábado, conforme escala.`,
-    `Não escalados para o sábado: intervalo diário reduzido para ${opt.shortBreak}, de segunda a sexta-feira.`,
-  ];
-  for (const r of rules) {
-    const lines = doc.splitTextToSize(`•  ${r}`, W - 2 * m - 2);
-    doc.text(lines, m + 1, y);
-    y += lines.length * 4.4 + 1;
-  }
-  y += 3;
+  doc.text(`UNIDADE DO CONDE — a partir de ${fmtFull(opt.from)}`, m, y);
+  y += 6.5;
 
-  // Bloco fixo: quem não participa da escala de sábado
-  const outside = (opt.outsideNames ?? []).map((n) => n.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b));
-  if (outside.length) {
-    const cols3 = outside.length > 6 ? 4 : 3;
-    const perCol = Math.ceil(outside.length / cols3);
-    const oRowH = 4.4;
-    const boxH = 10.5 + perCol * oRowH + 0.5;
-    doc.setDrawColor(100, 116, 139);
-    doc.setLineWidth(0.3);
-    doc.setFillColor(241, 245, 249);
-    doc.roundedRect(m, y, W - 2 * m, boxH, 2, 2, 'FD');
+  // Legenda grande com as duas regras
+  const LONG: [number, number, number] = [180, 83, 9];
+  const SHORT: [number, number, number] = [21, 94, 117];
+  const LONG_BG: [number, number, number] = [254, 243, 199];
+  const SHORT_BG: [number, number, number] = [224, 242, 254];
+  const legend: [string, string, [number, number, number], [number, number, number]][] = [
+    [opt.longBreak, `de intervalo por dia (seg. a sex.) — semana em que a pessoa trabalha no sábado`, LONG, LONG_BG],
+    [opt.shortBreak, `de intervalo por dia (seg. a sex.) — semana sem sábado`, SHORT, SHORT_BG],
+  ];
+  for (const [tag, text, fg, bg] of legend) {
+    doc.setFillColor(...bg);
+    doc.setDrawColor(...fg);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(m, y, 30, 8, 1.5, 1.5, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.8);
-    doc.setTextColor(51, 65, 85);
-    doc.text(`FORA DA ESCALA DE SÁBADO — intervalo de ${opt.shortBreak} em todas as semanas (${outside.length})`, m + 3, y + 4.6, { baseline: 'middle' });
+    doc.setFontSize(13);
+    doc.setTextColor(...fg);
+    doc.text(tag, m + 15, y + 4.2, { align: 'center', baseline: 'middle' });
     doc.setFont('helvetica', 'normal');
-    const cw = (W - 2 * m - 6) / cols3;
-    outside.forEach((n, i) => {
-      const cx = m + 3 + Math.floor(i / perCol) * cw;
-      const cy = y + 9.8 + (i % perCol) * oRowH;
-      doc.setFillColor(100, 116, 139);
-      doc.circle(cx + 1, cy, 0.8, 'F');
-      doc.setTextColor(15, 23, 42);
-      fitText(doc, n, cw - 6, 8.8, 6);
-      doc.text(n, cx + 3.2, cy, { baseline: 'middle' });
-    });
-    y += boxH + 3;
+    doc.setTextColor(30, 41, 59);
+    fitText(doc, text, W - 2 * m - 34, 11.5, 8);
+    doc.text(text, m + 33, y + 4.2, { baseline: 'middle' });
+    y += 10;
   }
+  y += 2;
 
   const weeks = intervalWeeks(model, opt.from);
-  if (!weeks.length) {
-    doc.setFontSize(11);
-    doc.text(`Nenhum sábado do mês a partir de ${fmtFull(opt.from)}.`, m, y + 6);
-    return { doc, bottom: y + 6, limit: H - m - 14, weeks };
-  }
-
-  // Altura disponível por semana
   const footerH = 14;
-  const colW = (W - 2 * m - 4) / 2;
-  // nomes em duas subcolunas quando a lista é maior, para caber o mês inteiro
-  const split = (n: number) => (n > 3 ? 2 : 1);
-  const rowsOf = (w: (typeof weeks)[number]) => Math.max(Math.ceil(w.scheduled.length / split(w.scheduled.length)), Math.ceil(w.others.length / split(w.others.length)), 1);
-  const totalRows = weeks.reduce((a, w) => a + rowsOf(w), 0);
-  // compacta o cabeçalho das semanas quando o mês tem muitos sábados
-  const roomy = H - m - footerH - y - weeks.length * 20 >= totalRows * 4.2;
-  const sectionHead = roomy ? 14 : 12.4;
-  const gap = roomy ? 4 : 2.6;
-  const avail = H - m - footerH - y - weeks.length * (sectionHead + 2 + gap);
-  const rowH = Math.max(3.4, Math.min(6.2, avail / Math.max(totalRows, 1)));
-  const namePt = Math.min(10, rowH * 1.75);
-
-  for (const w of weeks) {
-    const rows = rowsOf(w);
-    const boxH = sectionHead + rows * rowH + 2;
-    // faixa da semana
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(m, y, W - 2 * m, boxH, 2, 2, 'S');
-    doc.setFillColor(...LIGHT);
-    doc.roundedRect(m, y, W - 2 * m, 7, 2, 2, 'F');
-    doc.rect(m, y + 4, W - 2 * m, 3, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(2, 44, 34);
-    doc.text(`Semana de ${fmtShort(w.weekStart)} a ${fmtShort(w.weekEnd)}  ·  Sábado ${fmtShort(w.saturday)} (${w.shift})`, m + 3, y + 3.6, { baseline: 'middle' });
-    // títulos das colunas
-    const cols = [
-      { x: m + 2, title: `INTERVALO DE ${opt.longBreak.toUpperCase()} — escalados para o sábado`, color: [180, 83, 9] as [number, number, number], names: w.scheduled },
-      { x: m + 2 + colW + 2, title: `INTERVALO DE ${opt.shortBreak.toUpperCase()} — do rodízio, sem sábado nesta semana`, color: [21, 94, 117] as [number, number, number], names: w.others },
-    ];
-    for (const c of cols) {
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(...c.color);
-      fitText(doc, c.title, colW - 3, 8.5, 6);
-      doc.text(c.title, c.x + 1, y + sectionHead - 3.7, { baseline: 'middle' });
-      doc.setDrawColor(...c.color);
-      doc.setLineWidth(0.5);
-      doc.line(c.x + 1, y + sectionHead - 1.8, c.x + colW - 2, y + sectionHead - 1.8);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(15, 23, 42);
-      const sc = split(c.names.length);
-      const subW = (colW - 2) / sc;
-      const perCol = Math.ceil(c.names.length / sc);
-      c.names.forEach((n, i) => {
-        const col = Math.floor(i / perCol), row = i % perCol;
-        const nx = c.x + col * subW;
-        const ny = y + sectionHead + row * rowH + rowH / 2;
-        doc.setFillColor(...c.color);
-        doc.circle(nx + 2.2, ny, 0.9, 'F');
-        fitText(doc, n, subW - 6, sc > 1 ? Math.min(namePt, 8.5) : namePt, 5.5);
-        doc.text(n, nx + 4.5, ny, { baseline: 'middle' });
-      });
-      if (!c.names.length) {
-        doc.setFontSize(8.5);
-        doc.setTextColor(148, 163, 184);
-        doc.text('—', c.x + 5, y + sectionHead + rowH / 2, { baseline: 'middle' });
-      }
-    }
-    y += boxH + gap;
+  const limit = H - m - footerH;
+  if (!weeks.length) {
+    doc.setFontSize(13);
+    doc.text(`Nenhum sábado do mês a partir de ${fmtFull(opt.from)}.`, m, y + 6);
+    return { doc, bottom: y + 6, limit, weeks };
   }
+
+  const rotation = model.activeNames.map((p) => p.name);
+  const outside = (opt.outsideNames ?? []).map((n) => n.trim()).filter(Boolean)
+    .filter((n) => !rotation.includes(n)).sort((a, b) => a.localeCompare(b));
+
+  // Colunas
+  const numW = 8;
+  const weekW = Math.min(30, Math.max(22, (W - 2 * m - numW - 72) / weeks.length));
+  const nameW = W - 2 * m - numW - weekW * weeks.length;
+  const headH = 15;
+  const groupH = 8;
+  const groups = 1 + (outside.length ? 1 : 0);
+  const rows = rotation.length + outside.length;
+  const rowH = Math.max(6, Math.min(11, (limit - y - headH - groups * groupH) / Math.max(rows, 1)));
+  // letra grande e igual para todos; nomes longos quebram em duas linhas
+  const namePt = Math.max(11, Math.min(14, rowH * 1.4));
+  const cellPt = Math.max(10, Math.min(14, rowH * 1.35));
+  const x0 = m;
+  const xWeek = (i: number) => x0 + numW + nameW + i * weekW;
+
+  // Cabeçalho da tabela
+  doc.setFillColor(...GREEN);
+  doc.rect(x0, y, W - 2 * m, headH, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text('NOME', x0 + numW + 2, y + headH / 2, { baseline: 'middle' });
+  weeks.forEach((w, i) => {
+    const cx = xWeek(i) + weekW / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    const t1 = `${fmtShort(w.weekStart)} a ${fmtShort(w.weekEnd)}`;
+    fitText(doc, t1, weekW - 2, 10.5, 7);
+    doc.text(t1, cx, y + 5.2, { align: 'center', baseline: 'middle' });
+    doc.setFont('helvetica', 'normal');
+    const t2 = `sáb. ${fmtShort(w.saturday)}`;
+    fitText(doc, t2, weekW - 2, 9.5, 7);
+    doc.setTextColor(209, 250, 229);
+    doc.text(t2, cx, y + 10.5, { align: 'center', baseline: 'middle' });
+    doc.setTextColor(255, 255, 255);
+  });
+  y += headH;
+  const tableTop = y;
+
+  const bars: [number, number][] = [];
+  const groupBar = (label: string) => {
+    doc.setFillColor(226, 232, 240);
+    doc.rect(x0, y, W - 2 * m, groupH, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(30, 41, 59);
+    fitText(doc, label, W - 2 * m - 4, 11, 8);
+    doc.text(label, x0 + 2, y + groupH / 2, { baseline: 'middle' });
+    bars.push([y, y + groupH]);
+    y += groupH;
+  };
+  let n = 0;
+  const row = (name: string, cell: (i: number) => boolean) => {
+    n++;
+    if (n % 2 === 0) { doc.setFillColor(248, 250, 252); doc.rect(x0, y, numW + nameW, rowH, 'F'); }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(Math.min(10, namePt));
+    doc.setTextColor(100, 116, 139);
+    doc.text(String(n), x0 + numW / 2, y + rowH / 2, { align: 'center', baseline: 'middle' });
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(namePt);
+    if (doc.getTextWidth(name) <= nameW - 3) {
+      doc.text(name, x0 + numW + 2, y + rowH / 2, { baseline: 'middle' });
+    } else {
+      let pt = namePt;
+      let lines: string[] = [];
+      do {
+        doc.setFontSize(pt);
+        lines = doc.splitTextToSize(name, nameW - 3) as string[];
+        if (lines.length <= 2 && (lines.length * pt * 0.40) <= rowH - 0.6) break;
+        pt -= 0.25;
+      } while (pt > 7);
+      const lh = pt * 0.40;
+      lines.slice(0, 2).forEach((ln, k) => doc.text(ln, x0 + numW + 2, y + rowH / 2 + (k - (lines.length - 1) / 2) * lh, { baseline: 'middle' }));
+    }
+    weeks.forEach((_, i) => {
+      const long = cell(i);
+      const [fg, bg] = long ? [LONG, LONG_BG] : [SHORT, SHORT_BG];
+      doc.setFillColor(...bg);
+      doc.rect(xWeek(i), y, weekW, rowH, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...fg);
+      const t = long ? opt.longBreak : opt.shortBreak;
+      fitText(doc, t, weekW - 2, cellPt, 7);
+      doc.text(t, xWeek(i) + weekW / 2, y + rowH / 2, { align: 'center', baseline: 'middle' });
+    });
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(x0, y + rowH, W - m, y + rowH);
+    y += rowH;
+  };
+
+  groupBar('AUXILIARES DE CULTIVO — RODÍZIO DE SÁBADO');
+  for (const name of rotation) row(name, (i) => weeks[i].scheduled.includes(name));
+  if (outside.length) {
+    groupBar(`FORA DA ESCALA DE SÁBADO — ${opt.shortBreak} em todas as semanas`);
+    for (const name of outside) row(name, () => false);
+  }
+
+  // Grade
+  doc.setDrawColor(100, 116, 139);
+  doc.setLineWidth(0.3);
+  // linhas verticais só nos trechos de nomes (não cortam as faixas de título)
+  const segs: [number, number][] = [[tableTop - headH, tableTop]];
+  let cur = tableTop;
+  for (const [a, b] of bars) { if (a > cur) segs.push([cur, a]); cur = b; }
+  if (y > cur) segs.push([cur, y]);
+  for (const [a, b] of segs) {
+    for (let i = 0; i <= weeks.length; i++) doc.line(xWeek(i), a, xWeek(i), b);
+    doc.line(x0 + numW, a, x0 + numW, b);
+  }
+  for (const [a, b] of bars) { doc.line(x0, a, W - m, a); doc.line(x0, b, W - m, b); }
+  doc.rect(x0, tableTop - headH, W - 2 * m, y - tableTop + headH);
 
   // Rodapé
-  const fy = H - m - 4;
+  const fy = H - m - 2;
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(9.5);
   doc.setTextColor(71, 85, 105);
-  doc.text('Gerado a partir da escala de sábados. Em caso de troca ou substituição, gere o documento novamente.', m, fy - 6);
-  doc.text('Responsável: _____________________________   Assinatura: _____________________   Data: ___/___/_____', m, fy);
-  return { doc, bottom: y - gap, limit: H - m - footerH, weeks };
+  doc.text('Gerado a partir da escala de sábados. Em caso de troca ou substituição, gere o documento novamente.', m, fy - 6.5);
+  doc.text('Responsável: ______________________________   Assinatura: ______________________   Data: ___/___/_____', m, fy);
+  return { doc, bottom: y, limit, weeks };
 }
