@@ -372,13 +372,14 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
   const NAME_PT = 12.5;
   const ROW = 6.6;
 
-  header(doc, W, m, 'INTERVALOS — JORNADA 5x2', model, 22);
+  const top = { ...model, org: 'INTERVALOS — JORNADA 5x2' };
+  header(doc, W, m, 'Cultivo Dona Zezé Conde', top, 22);
   let y = m + 31;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(4, 120, 87);
-  doc.text(`UNIDADE DO CONDE — a partir de ${fmtFull(opt.from)} (escala 5x2, 42 horas semanais)`, m, y);
+  doc.text(`Jornada 5x2 a partir de ${fmtFull(opt.from)} (42 horas semanais)`, m, y);
   y += 6.5;
   doc.setFontSize(11.5);
   const rules: [string, string, [number, number, number]][] = [
@@ -442,7 +443,7 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
     if (y + boxH > limit) {
       footer(false);
       doc.addPage();
-      header(doc, W, m, 'INTERVALOS — JORNADA 5x2 (continuação)', model, 22);
+      header(doc, W, m, 'Cultivo Dona Zezé Conde', { ...top, org: 'INTERVALOS — JORNADA 5x2 (CONTINUAÇÃO)' }, 22);
       y = m + 30;
     }
     doc.setDrawColor(148, 163, 184);
