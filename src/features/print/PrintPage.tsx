@@ -47,7 +47,9 @@ export function PrintSheet({ model, layout: L }: { model: PrintModel; layout: La
             </div>
             <div style={text({ left: mm(c.x + c.pad), top: midY(c.y + c.headH * 0.3, L.fonts.weekdayPt), fontSize: pt(L.fonts.weekdayPt), fontWeight: 700, color: '#047857', letterSpacing: mm(0.5 * s) })}>{c.day.weekday}</div>
             <div style={text({ left: mm(c.x + c.pad), top: midY(c.y + c.headH * 0.66, L.fonts.datePt), fontSize: pt(L.fonts.datePt), fontWeight: 700, color: '#022c22' })}>{c.day.dayLabel}</div>
-            {c.shiftDiffers && <div style={text({ right: mm(L.W - c.x - c.w + c.pad), top: midY(c.y + c.headH * 0.3, L.fonts.weekdayPt), fontSize: pt(L.fonts.weekdayPt), fontWeight: 700, color: '#155e75' })}>{c.day.shift}</div>}
+            <div style={{ position: 'absolute', left: mm(c.pill.x), top: mm(c.pill.y), width: mm(c.pill.w), height: mm(c.pill.h), borderRadius: mm(c.pill.h / 2), background: c.pill.color }} />
+            <div style={text({ left: mm(c.pill.x), width: mm(c.pill.w), textAlign: 'center', top: midY(c.pill.y + c.pill.h / 2, L.fonts.pillPt), fontSize: pt(L.fonts.pillPt), fontWeight: 700, color: '#fff' })}>{c.day.shift}</div>
+            {c.day.period && <div style={text({ left: mm(c.pill.x), width: mm(c.pill.w), textAlign: 'center', top: mm(c.pill.y - 1.2 * s - L.fonts.periodPt * PT_TO_MM), fontSize: pt(L.fonts.periodPt), fontWeight: 700, color: c.pill.color, letterSpacing: mm(0.4 * s) })}>{c.day.period}</div>}
             {c.rows.map((m, i) => {
               const cy = rowsTop + c.rowH * (i + 0.5);
               return (

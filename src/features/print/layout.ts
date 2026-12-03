@@ -22,6 +22,8 @@ export interface PrintDay {
   members: PrintMember[];
   counts: { name: string; color: string; count: number }[];
   note: string | null;
+  /** Período do dia (MANHÃ, TARDE, NOITE), calculado pelo horário de início. */
+  period?: string;
   /** Linhas mínimas (vagas em branco até a equipe ideal do dia). */
   minRows?: number;
 }
@@ -49,13 +51,21 @@ export interface CardBox {
   rowH: number;
   rows: PrintMember[];
   shiftDiffers: boolean;
+  /** Selo de horário em destaque no cabeçalho do cartão. */
+  pill: { x: number; y: number; w: number; h: number; color: string };
 }
+
+export const PERIOD_COLOR: Record<string, string> = { 'MANHÃ': '#155e75', TARDE: '#b45309', NOITE: '#4338ca' };
+export const periodOf = (start: string) => {
+  const h = Number(start.slice(0, 2));
+  return h < 12 ? 'MANHÃ' : h < 18 ? 'TARDE' : 'NOITE';
+};
 
 export interface Layout {
   W: number; H: number; margin: number; scale: number;
   header: { x: number; y: number; w: number; h: number; orgPt: number; titlePt: number; monthPt: number; shiftPt: number };
   cards: CardBox[];
-  fonts: { weekdayPt: number; datePt: number; namePt: number; activityPt: number; countPt: number; notePt: number };
+  fonts: { weekdayPt: number; datePt: number; namePt: number; activityPt: number; countPt: number; notePt: number; pillPt: number; periodPt: number };
   footer: { y: number; pt: number } | null;
   dot: number;
   radius: number;
@@ -129,8 +139,14 @@ export function computeLayout(model: PrintModel, measure: Measure, emptyRowsTo: 
 
   const datePt = Math.min((headH * 0.42) / PT_TO_MM, 22 * s);
   const longestDate = model.days.map((d) => d.dayLabel).reduce((a, b) => (b.length > a.length ? b : a), '');
-  const fittedDate = fit(longestDate, innerW * 0.68, datePt, 8, true, measure);
+  const fittedDate = fit(longestDate, innerW * 0.56, datePt, 8, true, measure);
   const weekdayPt = Math.min(fittedDate * 0.5, 11 * s);
+  // Horário em destaque: selo colorido à direita do cabeçalho de cada cartão
+  const longestShift = model.days.map((d) => d.shift).reduce((a, b) => (b.length > a.length ? b : a), '00h às 00h');
+  const pillPadX = 2.6 * s;
+  const pillPt = fit(longestShift, innerW * 0.4 - 2 * pillPadX, Math.min(fittedDate * 0.95, (headH * 0.4) / PT_TO_MM), 7, true, measure);
+  const periodPt = Math.min(weekdayPt, pillPt * 0.62);
+  const pillH = pillPt * PT_TO_MM * 1.55;
 
   const countsText = (d: PrintDay) => d.counts.map((c) => `${c.name}: ${c.count}`).join('      ');
   const longestCounts = model.days.map(countsText).reduce((a, b) => (b.length > a.length ? b : a), '');
@@ -145,16 +161,21 @@ export function computeLayout(model: PrintModel, measure: Measure, emptyRowsTo: 
     const offset = ((cols - inRow) * (cardW + gap)) / 2; // centraliza a última linha incompleta
     const filled = [...day.members];
     while (filled.length < Math.max(day.minRows ?? emptyRowsTo, day.members.length)) filled.push({ name: '', activity: '', color: '#cbd5e1', pending: false });
+    const c0x = margin + offset + c * (cardW + gap);
     return {
-      day, x: margin + offset + c * (cardW + gap), y: top + r * (cardH + gap), w: cardW, h: cardH,
+      day, x: c0x, y: top + r * (cardH + gap), w: cardW, h: cardH,
       pad, headH, footH, rowH, rows: filled,
       shiftDiffers: day.shift !== model.shiftLabel,
+      pill: (() => {
+        const w = measure(day.shift, pillPt, true) + 2 * pillPadX;
+        return { x: c0x + cardW - pad - w, y: top + r * (cardH + gap) + headH * 0.6 - pillH / 2, w, h: pillH, color: PERIOD_COLOR[day.period ?? 'MANHÃ'] ?? '#155e75' };
+      })(),
     };
   });
 
   return {
     W, H, margin, scale: s, header, cards,
-    fonts: { weekdayPt, datePt: fittedDate, namePt, activityPt, countPt, notePt: 8.5 * s },
+    fonts: { weekdayPt, datePt: fittedDate, namePt, activityPt, countPt, notePt: 8.5 * s, pillPt, periodPt },
     footer, dot, radius: 3.5 * s,
   };
 }

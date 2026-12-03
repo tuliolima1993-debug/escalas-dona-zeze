@@ -61,10 +61,17 @@ export function renderPdf(model: PrintModel, emptyRowsTo: number): { doc: jsPDF;
     doc.setTextColor(...rgb('#022c22'));
     doc.setFontSize(L.fonts.datePt);
     doc.text(c.day.dayLabel, c.x + c.pad, c.y + c.headH * 0.66, { baseline: 'middle' });
-    if (c.shiftDiffers) {
-      doc.setFontSize(L.fonts.weekdayPt);
-      doc.setTextColor(...rgb('#155e75'));
-      doc.text(c.day.shift, c.x + c.w - c.pad, c.y + c.headH * 0.3, { baseline: 'middle', align: 'right' });
+    // Selo de horário em destaque (+ período acima)
+    doc.setFillColor(...rgb(c.pill.color));
+    doc.roundedRect(c.pill.x, c.pill.y, c.pill.w, c.pill.h, c.pill.h / 2, c.pill.h / 2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(L.fonts.pillPt);
+    doc.text(c.day.shift, c.pill.x + c.pill.w / 2, c.pill.y + c.pill.h / 2, { baseline: 'middle', align: 'center' });
+    if (c.day.period) {
+      doc.setFontSize(L.fonts.periodPt);
+      doc.setTextColor(...rgb(c.pill.color));
+      doc.text(c.day.period, c.pill.x + c.pill.w / 2, c.pill.y - 1.2 * L.scale, { baseline: 'bottom', align: 'center', charSpace: 0.4 * L.scale });
     }
 
     // Linhas de colaboradores

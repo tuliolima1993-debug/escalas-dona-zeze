@@ -17,6 +17,7 @@ import { cn, tint } from '@/lib/utils';
 import { useLookups } from './lookups';
 import { DropChoiceDialog, PersonPickerDialog, SwapDialog, WorkDayDialog, type DropSource } from './dialogs';
 import { ExtraDayDialog } from './ExtraDayDialog';
+import { PERIOD_COLOR, periodOf } from '@/features/print/layout';
 
 export type CardMode = 'view' | 'edit' | 'attendance' | 'preview';
 
@@ -137,8 +138,8 @@ export function DayCard({ day, issues = [], mode, reasons, isPast, compact, clos
             {weekdayLabel(day.date)}{extra && ' · data extra'}{extra && day.countsInQuota === false && ' · fora da cota'}
           </p>
           <p className={cn('font-extrabold uppercase tracking-tight text-forest-950', compact ? 'text-lg' : 'text-xl')}>{fmtDayMonth(day.date)}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-petrol-600">
-            <Clock className="h-3.5 w-3.5" /> {fmtShift(day.startTime, day.endTime)}
+          <p className="mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm font-extrabold text-white" style={{ backgroundColor: PERIOD_COLOR[periodOf(day.startTime)] }}>
+            <Clock className="h-3.5 w-3.5" /> {periodOf(day.startTime)} · {fmtShift(day.startTime, day.endTime)}
           </p>
           {extra && day.label && <p className="mt-1 text-xs font-semibold text-amber-800">{day.label}</p>}
         </div>

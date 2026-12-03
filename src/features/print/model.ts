@@ -6,7 +6,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { fromISO } from '@/domain/dates';
 import type { Snapshot } from '@/domain/types';
-import type { Measure, Paper, PrintModel } from './layout';
+import { periodOf, type Measure, type Paper, type PrintModel } from './layout';
 
 /** Horário do cabeçalho: o das datas do mês. Se as datas tiverem horários diferentes, volta vazio (cada cartão mostra o seu). */
 export function commonShift(shifts: string[], fallback: string) {
@@ -41,6 +41,7 @@ export function buildPrintModel(s: Snapshot, year: number, month: number, paper:
         minRows: s.settings.print.emptySlotsToIdeal ? dayIdeal(d, s.settings) : 0,
         dayLabel: fmtDayMonth(d.date).toUpperCase(),
         shift: fmtShift(d.startTime, d.endTime),
+        period: periodOf(d.startTime),
         note: [d.kind === 'extra' ? d.label : null, d.workDay?.note].filter(Boolean).join(' · ') || null,
         members: d.members.map((m) => {
           const sk = skillById.get(m.activityId ?? m.requiredSkillId ?? '');

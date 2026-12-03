@@ -10,6 +10,9 @@ import { ptBR } from 'date-fns/locale';
 import { fmtShift, fmtShort, fromISO, monthLabel } from '@/domain/dates';
 import { dayViewsFor } from '@/domain/stats';
 import { commonShift, headerShiftText } from './model';
+import { periodOf } from './layout';
+
+const PERIOD_RGB: Record<string, [number, number, number]> = { 'MANHÃ': [21, 94, 117], TARDE: [180, 83, 9], NOITE: [67, 56, 202] };
 import type { Snapshot } from '@/domain/types';
 
 const GREEN: [number, number, number] = [6, 78, 59];
@@ -31,7 +34,7 @@ export interface DocModel {
   month: number;
   monthText: string; // "DEZEMBRO DE 2026"
   shift: string; // "06h às 09h" — vazio quando as datas têm horários diferentes
-  days: { date: string; label: string; extra: boolean; shift: string }[];
+  days: { date: string; label: string; extra: boolean; shift: string; start: string }[];
   people: DocPerson[];
 }
 
@@ -61,6 +64,7 @@ export function buildDocModel(s: Snapshot, year: number, month: number, authoriz
       date: d.date,
       extra: d.kind === 'extra',
       shift: fmtShift(d.startTime, d.endTime),
+      start: d.startTime,
       label: `${format(fromISO(d.date), 'EEE', { locale: ptBR }).replace('.', '').toUpperCase()} ${fmtShort(d.date)}`,
     })),
     people,
@@ -110,7 +114,7 @@ export function renderAttendancePdf(model: DocModel, blankRows = 2) {
   const dayW = daysW / nDays;
   const sub = ['Entrada', 'Saída', 'Rubrica'];
   const subW = [dayW * 0.28, dayW * 0.28, dayW * 0.44];
-  const head1 = 8, head2 = 6;
+  const head1 = 12, head2 = 6;
   const rows = model.people.length + blankRows;
   const avail = H - m - footerH - (top + head1 + head2);
   const rowH = Math.min(11, avail / Math.max(rows, 1));
@@ -131,8 +135,19 @@ export function renderAttendancePdf(model: DocModel, blankRows = 2) {
   model.days.forEach((d, i) => {
     const dx = x0 + numW + nameW + sectorW + i * dayW;
     doc.setFont('helvetica', 'bold');
-    fitText(doc, d.extra ? `${d.label} (EXTRA)` : d.label, dayW - 2, 9, 6);
-    doc.text(d.extra ? `${d.label} (EXTRA)` : d.label, dx + dayW / 2, top + head1 / 2, { align: 'center', baseline: 'middle' });
+    const dayHead = d.extra ? `${d.label} (EXTRA)` : d.label;
+    fitText(doc, dayHead, dayW - 2, 8.5, 5.5);
+    doc.text(dayHead, dx + dayW / 2, top + 3.4, { align: 'center', baseline: 'middle' });
+    // horário em destaque, com a cor do período
+    const pc = PERIOD_RGB[periodOf(d.start)];
+    const pillText = `${periodOf(d.start)} · ${d.shift}`;
+    fitText(doc, pillText, dayW - 4, 8.5, 5.5);
+    const pw = Math.min(dayW - 2, doc.getTextWidth(pillText) + 4);
+    doc.setFillColor(...pc);
+    doc.roundedRect(dx + (dayW - pw) / 2, top + 5.6, pw, 5, 2.5, 2.5, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.text(pillText, dx + dayW / 2, top + 8.1, { align: 'center', baseline: 'middle' });
+    doc.setTextColor(2, 44, 34);
     doc.setFont('helvetica', 'normal');
     let sx = dx;
     sub.forEach((t, j) => {
