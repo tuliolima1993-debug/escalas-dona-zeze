@@ -1,4 +1,4 @@
-import { LOGO_RATIO } from '../../lib/logo';
+import { LOGO_MARK_RATIO } from '../../lib/logo';
 /**
  * Layout de impressão compartilhado: a prévia em HTML, a impressão do navegador e o PDF
  * usam exatamente as mesmas coordenadas (em milímetros) e tamanhos de fonte (em pontos).
@@ -99,9 +99,9 @@ export function computeLayout(model: PrintModel, measure: Measure, emptyRowsTo: 
     orgPt: 13 * s, titlePt: 24 * s, monthPt: 30 * s, shiftPt: 15 * s,
     logo: { x: 0, y: 0, w: 0, h: 0 }, textX: 0,
   };
-  // Logo da Abrace à esquerda do cabeçalho
-  const logoH = headerH * 0.62;
-  header.logo = { x: header.x + 6 * s, y: header.y + (headerH - logoH) / 2, w: logoH * LOGO_RATIO, h: logoH };
+  // Símbolo da marca à esquerda do cabeçalho
+  const logoH = headerH * 0.72;
+  header.logo = { x: header.x + 6 * s, y: header.y + (headerH - logoH) / 2, w: logoH * LOGO_MARK_RATIO, h: logoH };
   header.textX = header.logo.x + header.logo.w + 6 * s;
   // Garante que título e mês caibam lado a lado
   const leftMax = header.w * 0.62 - 10 * s - (header.textX - header.x - 8 * s);

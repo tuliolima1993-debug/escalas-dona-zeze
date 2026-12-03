@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LogIn } from 'lucide-react';
-import { LOGO_ABRACE } from '../../lib/logo';
+import { LOGO_APP } from '../../lib/logo';
 import { toast } from 'sonner';
 import { useData } from '@/data/DataProvider';
 import { Button } from '@/components/ui/button';
@@ -32,7 +32,7 @@ export function LoginPage() {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
       <div className="relative hidden flex-col justify-between overflow-hidden bg-forest-950 bg-leaf p-12 text-white lg:flex">
-        <div className="flex flex-col gap-3"><img src={LOGO_ABRACE} alt="Abrace Esperança" className="h-16 w-auto self-start" /><span className="text-lg font-extrabold">Cultivo Dona Zezé Conde</span></div>
+        <div className="flex flex-col gap-3"><img src={LOGO_APP} alt="Controle Cultivo" className="h-16 w-auto self-start" /><span className="text-lg font-extrabold">Cultivo Dona Zezé Conde</span></div>
         <div>
           <p className="text-4xl font-extrabold leading-tight tracking-tight">Escalas de sábado justas,<br />claras e prontas para o quadro.</p>
           <p className="mt-4 max-w-md text-emerald-100/80">Geração automática equilibrada, cobertura obrigatória da clonagem, presença e histórico em um só lugar.</p>

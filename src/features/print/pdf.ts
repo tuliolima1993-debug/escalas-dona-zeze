@@ -1,4 +1,4 @@
-import { LOGO_ABRACE } from '../../lib/logo';
+import { LOGO_MARK } from '../../lib/logo';
 import { jsPDF } from 'jspdf';
 import { tint } from '@/lib/utils';
 import { computeLayout, PT_TO_MM, type Layout, type PrintModel } from './layout';
@@ -28,7 +28,7 @@ export function renderPdf(model: PrintModel, emptyRowsTo: number): { doc: jsPDF;
   const h = L.header;
   doc.setFillColor(...rgb(FOREST));
   doc.roundedRect(h.x, h.y, h.w, h.h, L.radius, L.radius, 'F');
-  doc.addImage(LOGO_ABRACE, 'PNG', h.logo.x, h.logo.y, h.logo.w, h.logo.h);
+  doc.addImage(LOGO_MARK, 'PNG', h.logo.x, h.logo.y, h.logo.w, h.logo.h);
   doc.setDrawColor(255, 255, 255);
   doc.setLineWidth(0.25 * s);
   doc.line(h.textX - 3 * s, h.y + 4 * s, h.textX - 3 * s, h.y + h.h - 4 * s);

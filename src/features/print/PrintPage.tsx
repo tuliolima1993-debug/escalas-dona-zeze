@@ -1,4 +1,4 @@
-import { LOGO_ABRACE } from '../../lib/logo';
+import { LOGO_MARK } from '../../lib/logo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Expand, FileDown, Printer } from 'lucide-react';
@@ -33,7 +33,7 @@ export function PrintSheet({ model, layout: L }: { model: PrintModel; layout: La
   return (
     <div className="print-page" style={{ position: 'relative', width: mm(L.W), height: mm(L.H), background: '#fff', overflow: 'hidden', fontFamily: FONT }}>
       <div style={{ position: 'absolute', left: mm(h.x), top: mm(h.y), width: mm(h.w), height: mm(h.h), background: FOREST, borderRadius: mm(L.radius) }} />
-      <img src={LOGO_ABRACE} alt="Abrace" style={{ position: 'absolute', left: mm(h.logo.x), top: mm(h.logo.y), width: mm(h.logo.w), height: mm(h.logo.h) }} />
+      <img src={LOGO_MARK} alt="" style={{ position: 'absolute', left: mm(h.logo.x), top: mm(h.logo.y), width: mm(h.logo.w), height: mm(h.logo.h) }} />
       <div style={{ position: 'absolute', left: mm(h.textX - 3 * s), top: mm(h.y + 4 * s), width: 0, height: mm(h.h - 8 * s), borderLeft: `${0.25 * s}mm solid #fff` }} />
       <div style={text({ left: mm(h.textX), top: midY(h.y + h.h * 0.32, h.orgPt), fontSize: pt(h.orgPt), fontWeight: 700, color: '#a7f3d0', letterSpacing: mm(0.6 * s) })}>{model.org}</div>
       <div style={text({ left: mm(h.textX), top: midY(h.y + h.h * 0.66, h.titlePt), fontSize: pt(h.titlePt), fontWeight: 700, color: '#fff' })}>{model.title}</div>

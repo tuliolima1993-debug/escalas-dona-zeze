@@ -1,4 +1,4 @@
-import { LOGO_ABRACE } from '../../lib/logo';
+import { LOGO_APP } from '../../lib/logo';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { CalendarRange, ChartColumnBig, FlaskConical, History, LayoutDashboard, LogOut, Menu as MenuIcon, Printer, RotateCcw, Settings, ShieldCheck, Users, X } from 'lucide-react';
@@ -40,7 +40,7 @@ export function AppShell() {
   const brand = (
     <div className="flex items-center gap-3 px-2">
       <div className="leading-tight">
-        <img src={LOGO_ABRACE} alt="Abrace Esperança" className="h-11 w-auto" />
+        <img src={LOGO_APP} alt="Controle Cultivo" className="h-11 w-auto" />
         <p className="mt-2 text-[13px] font-extrabold text-white">Cultivo Dona Zezé Conde</p>
         <p className="text-xs font-medium text-emerald-200/70">Gestão de Escalas</p>
       </div>
