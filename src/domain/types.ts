@@ -61,6 +61,8 @@ export interface PrintSettings {
   showActivityCounts: boolean;
   emptySlotsToIdeal: boolean; // desenhar linhas em branco até a equipe ideal
   footerText: string; // vazio = sem rodapé
+  /** Colaboradores da unidade que NÃO participam da escala de sábado (documento de intervalos 5x2). */
+  outsideNames?: string[];
 }
 
 export interface Settings {

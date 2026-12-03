@@ -61,7 +61,7 @@ describe('intervalos da jornada 5x2', () => {
       expect(w.scheduled.length + w.others.length).toBe(model.activeNames.length);
       expect(w.others).toContain('Mariana Serrão');
     }
-    const r = renderIntervalPdf(model, { from: '2026-12-16', longBreak: '2 horas', shortBreak: '1h36min' });
+    const r = renderIntervalPdf(model, { from: '2026-12-16', longBreak: '2 horas', shortBreak: '1h36min', outsideNames: ['Luiz Carlos Sales de Oliveira', 'Paulo André Pereira de França', 'Givaldo', 'Felipe Francisco', 'Ruan Christian Sobral Sales', 'Valdice Deodata de Araujo', 'Valdenice Tavares'] });
     expect(r.doc.getNumberOfPages()).toBe(1);
     expect(r.bottom).toBeLessThanOrEqual(r.limit + 0.01);
     writeFileSync('test-output/intervalos-12.pdf', Buffer.from(r.doc.output('arraybuffer')));
@@ -69,7 +69,8 @@ describe('intervalos da jornada 5x2', () => {
   it('mês inteiro na regra (5 sábados) continua em uma página', async () => {
     const { renderIntervalPdf } = await import('../src/features/print/docs');
     const s = month(2027, 1);
-    const r = renderIntervalPdf(buildDocModel(s, 2027, 1), { from: '2026-12-16', longBreak: '2 horas', shortBreak: '1h36min' });
+    const outsideNames = ['Luiz Carlos Sales de Oliveira', 'Paulo André Pereira de França', 'Givaldo', 'Felipe Francisco', 'Ruan Christian Sobral Sales', 'Valdice Deodata de Araujo', 'Valdenice Tavares', 'Responsável Administrativo'];
+    const r = renderIntervalPdf(buildDocModel(s, 2027, 1), { from: '2026-12-16', longBreak: '2 horas', shortBreak: '1h36min', outsideNames });
     expect(r.weeks).toHaveLength(5);
     expect(r.doc.getNumberOfPages()).toBe(1);
     expect(r.bottom).toBeLessThanOrEqual(r.limit + 0.01);

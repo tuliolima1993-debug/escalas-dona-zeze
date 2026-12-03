@@ -207,6 +207,12 @@ function ScheduleSheet() {
 
 type DocKind = 'escala' | 'presenca' | 'termo' | 'intervalos';
 
+/** Lista inicial informada pela coordenação (Unidade do Conde, fora do rodízio de sábado). */
+const DEFAULT_OUTSIDE = [
+  'Luiz Carlos Sales de Oliveira', 'Paulo André Pereira de França', 'Givaldo', 'Felipe Francisco',
+  'Ruan Christian Sobral Sales', 'Valdice Deodata de Araujo', 'Valdenice Tavares',
+];
+
 /** Impressão: escala do quadro de avisos + documentos de apoio (lista de presença e termo de ciência). */
 export function PrintPage() {
   const [kind, setKind] = useState<DocKind>('escala');
@@ -228,7 +234,7 @@ export function PrintPage() {
 }
 
 function SupportDoc({ kind }: { kind: 'presenca' | 'termo' | 'intervalos' }) {
-  const { s, year, month } = useSnapshot();
+  const { s, year, month, run } = useSnapshot();
   const { days } = useMonthView(year, month);
   const storageKey = `dzc-autorizados-${year}-${month}`;
   const [authorized, setAuthorized] = useState<string[]>(() => {
@@ -238,6 +244,10 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' | 'intervalos' }) {
   const [ivFrom, setIvFrom] = useState(() => { try { return localStorage.getItem('dzc-5x2-inicio') || '2026-12-16'; } catch { return '2026-12-16'; } });
   const [ivLong, setIvLong] = useState('2 horas');
   const [ivShort, setIvShort] = useState('1h36min');
+  const savedOutside = s.settings.print.outsideNames ?? DEFAULT_OUTSIDE;
+  const [outsideText, setOutsideText] = useState(savedOutside.join('\n'));
+  const outsideList = outsideText.split('\n').map((x) => x.trim()).filter(Boolean);
+  const outsideDirty = outsideList.join('|') !== savedOutside.join('|');
   useEffect(() => {
     try { setAuthorized(JSON.parse(sessionStorage.getItem(storageKey) ?? '[]')); } catch { setAuthorized([]); }
   }, [storageKey]);
@@ -251,8 +261,8 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' | 'intervalos' }) {
   const pdf = useMemo(() => (
     kind === 'presenca' ? renderAttendancePdf(model, blank)
       : kind === 'termo' ? renderTermPdf(model, blank)
-        : renderIntervalPdf(model, { from: ivFrom, longBreak: ivLong, shortBreak: ivShort })
-  ).doc, [model, kind, blank, ivFrom, ivLong, ivShort]);
+        : renderIntervalPdf(model, { from: ivFrom, longBreak: ivLong, shortBreak: ivShort, outsideNames: outsideList })
+  ).doc, [model, kind, blank, ivFrom, ivLong, ivShort, outsideText]);
   const url = useMemo(() => URL.createObjectURL(pdf.output('blob')), [pdf]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const fileName = `${kind === 'presenca' ? 'lista-presenca' : kind === 'termo' ? 'termo-ciencia' : 'intervalos-5x2'}-${year}-${String(month).padStart(2, '0')}.pdf`;
@@ -303,7 +313,18 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' | 'intervalos' }) {
                 <label className="block"><span className="text-xs font-semibold text-slate-600">Intervalo dos demais</span>
                   <input className="mt-1 h-9 w-full rounded-lg border border-border px-2" value={ivShort} onChange={(e) => setIvShort(e.target.value)} />
                 </label>
-                <p className="text-xs text-muted-foreground">Entram como “demais” todos os colaboradores com situação Ativo. Quem estiver de férias ou afastado não aparece.</p>
+                <p className="text-xs text-muted-foreground">No rodízio entram os colaboradores cadastrados com situação Ativo. Quem estiver de férias, afastado ou inativo não aparece.</p>
+              </Card>
+            )}
+            {kind === 'intervalos' && (
+              <Card className="space-y-2 p-4 text-sm">
+                <p className="font-bold">Fora da escala de sábado</p>
+                <p className="text-xs text-muted-foreground">Pessoas da unidade que não fazem rodízio aos sábados (sempre intervalo reduzido). Um nome por linha — inclua também o seu, e clique em “Salvar lista”.</p>
+                <textarea className="min-h-[150px] w-full rounded-lg border border-border p-2 text-sm" value={outsideText} onChange={(e) => setOutsideText(e.target.value)} />
+                <Button size="sm" className="w-full" disabled={!outsideDirty}
+                  onClick={() => run((r) => r.saveSettings({ ...s.settings, print: { ...s.settings.print, outsideNames: outsideList } }, s.requirements), 'Lista salva.')}>
+                  {outsideDirty ? 'Salvar lista' : 'Lista salva'}
+                </Button>
               </Card>
             )}
             {kind === 'presenca' && (

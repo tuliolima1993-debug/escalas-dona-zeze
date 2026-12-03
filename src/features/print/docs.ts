@@ -337,6 +337,8 @@ export interface IntervalOptions {
   from: string; // data de início da regra (ex.: 2026-12-16)
   longBreak: string; // "2 horas"
   shortBreak: string; // "1h36min"
+  /** Pessoas da unidade fora da escala de sábado: sempre com o intervalo reduzido. */
+  outsideNames?: string[];
 }
 
 /** Semanas (seg–sex) ligadas a cada sábado regular do mês, a partir da data de início da regra. */
@@ -384,6 +386,35 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
   }
   y += 3;
 
+  // Bloco fixo: quem não participa da escala de sábado
+  const outside = (opt.outsideNames ?? []).map((n) => n.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  if (outside.length) {
+    const cols3 = outside.length > 6 ? 4 : 3;
+    const perCol = Math.ceil(outside.length / cols3);
+    const oRowH = 4.4;
+    const boxH = 10.5 + perCol * oRowH + 0.5;
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.3);
+    doc.setFillColor(241, 245, 249);
+    doc.roundedRect(m, y, W - 2 * m, boxH, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(51, 65, 85);
+    doc.text(`FORA DA ESCALA DE SÁBADO — intervalo de ${opt.shortBreak} em todas as semanas (${outside.length})`, m + 3, y + 4.6, { baseline: 'middle' });
+    doc.setFont('helvetica', 'normal');
+    const cw = (W - 2 * m - 6) / cols3;
+    outside.forEach((n, i) => {
+      const cx = m + 3 + Math.floor(i / perCol) * cw;
+      const cy = y + 9.8 + (i % perCol) * oRowH;
+      doc.setFillColor(100, 116, 139);
+      doc.circle(cx + 1, cy, 0.8, 'F');
+      doc.setTextColor(15, 23, 42);
+      fitText(doc, n, cw - 6, 8.8, 6);
+      doc.text(n, cx + 3.2, cy, { baseline: 'middle' });
+    });
+    y += boxH + 3;
+  }
+
   const weeks = intervalWeeks(model, opt.from);
   if (!weeks.length) {
     doc.setFontSize(11);
@@ -398,9 +429,12 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
   const split = (n: number) => (n > 3 ? 2 : 1);
   const rowsOf = (w: (typeof weeks)[number]) => Math.max(Math.ceil(w.scheduled.length / split(w.scheduled.length)), Math.ceil(w.others.length / split(w.others.length)), 1);
   const totalRows = weeks.reduce((a, w) => a + rowsOf(w), 0);
-  const sectionHead = 14;
-  const avail = H - m - footerH - y - weeks.length * (sectionHead + 4);
-  const rowH = Math.max(4.2, Math.min(6.2, avail / Math.max(totalRows, 1)));
+  // compacta o cabeçalho das semanas quando o mês tem muitos sábados
+  const roomy = H - m - footerH - y - weeks.length * 20 >= totalRows * 4.2;
+  const sectionHead = roomy ? 14 : 12.4;
+  const gap = roomy ? 4 : 2.6;
+  const avail = H - m - footerH - y - weeks.length * (sectionHead + 2 + gap);
+  const rowH = Math.max(3.4, Math.min(6.2, avail / Math.max(totalRows, 1)));
   const namePt = Math.min(10, rowH * 1.75);
 
   for (const w of weeks) {
@@ -420,16 +454,16 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
     // títulos das colunas
     const cols = [
       { x: m + 2, title: `INTERVALO DE ${opt.longBreak.toUpperCase()} — escalados para o sábado`, color: [180, 83, 9] as [number, number, number], names: w.scheduled },
-      { x: m + 2 + colW + 2, title: `INTERVALO DE ${opt.shortBreak.toUpperCase()} — não escalados`, color: [21, 94, 117] as [number, number, number], names: w.others },
+      { x: m + 2 + colW + 2, title: `INTERVALO DE ${opt.shortBreak.toUpperCase()} — do rodízio, sem sábado nesta semana`, color: [21, 94, 117] as [number, number, number], names: w.others },
     ];
     for (const c of cols) {
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(...c.color);
       fitText(doc, c.title, colW - 3, 8.5, 6);
-      doc.text(c.title, c.x + 1, y + 10.3, { baseline: 'middle' });
+      doc.text(c.title, c.x + 1, y + sectionHead - 3.7, { baseline: 'middle' });
       doc.setDrawColor(...c.color);
       doc.setLineWidth(0.5);
-      doc.line(c.x + 1, y + 12.2, c.x + colW - 2, y + 12.2);
+      doc.line(c.x + 1, y + sectionHead - 1.8, c.x + colW - 2, y + sectionHead - 1.8);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
       const sc = split(c.names.length);
@@ -450,7 +484,7 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
         doc.text('—', c.x + 5, y + sectionHead + rowH / 2, { baseline: 'middle' });
       }
     }
-    y += boxH + 4;
+    y += boxH + gap;
   }
 
   // Rodapé
@@ -460,5 +494,5 @@ export function renderIntervalPdf(model: DocModel, opt: IntervalOptions) {
   doc.setTextColor(71, 85, 105);
   doc.text('Gerado a partir da escala de sábados. Em caso de troca ou substituição, gere o documento novamente.', m, fy - 6);
   doc.text('Responsável: _____________________________   Assinatura: _____________________   Data: ___/___/_____', m, fy);
-  return { doc, bottom: y - 4, limit: H - m - footerH, weeks };
+  return { doc, bottom: y - gap, limit: H - m - footerH, weeks };
 }
