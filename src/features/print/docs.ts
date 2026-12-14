@@ -16,7 +16,7 @@ import { commonShift, headerShiftText } from './model';
 const PERIOD_RGB: Record<string, [number, number, number]> = { 'MANHÃ': [21, 94, 117], TARDE: [180, 83, 9], NOITE: [67, 56, 202] };
 import type { Snapshot } from '@/domain/types';
 
-const GREEN: [number, number, number] = [6, 78, 59];
+export const GREEN: [number, number, number] = [6, 78, 59];
 const LIGHT: [number, number, number] = [236, 253, 245];
 const GRID: [number, number, number] = [148, 163, 184];
 
@@ -79,7 +79,7 @@ const titleCase = (t: string) =>
   t.toLowerCase().split(' ').map((w, i) => (i > 0 && ['de', 'da', 'do', 'das', 'dos', 'e'].includes(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 
 /** Reduz a fonte até o texto caber na largura. */
-function fitText(doc: jsPDF, text: string, maxW: number, start: number, min = 6) {
+export function fitText(doc: jsPDF, text: string, maxW: number, start: number, min = 6) {
   let pt = start;
   doc.setFontSize(pt);
   while (pt > min && doc.getTextWidth(text) > maxW) doc.setFontSize((pt -= 0.25));
@@ -91,7 +91,7 @@ function hex(c: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function header(doc: jsPDF, W: number, m: number, title: string, model: DocModel, h = 20) {
+export function header(doc: jsPDF, W: number, m: number, title: string, model: DocModel, h = 20) {
   doc.setFillColor(...GREEN);
   doc.roundedRect(m, m, W - 2 * m, h, 3, 3, 'F');
   // Símbolo da marca à esquerda

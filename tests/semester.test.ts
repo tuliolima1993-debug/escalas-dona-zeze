@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { seedSnapshot } from '../src/domain/seed';
+import { generateSemester, semesterCommits, semesterDays, semesterIssues, semesterTargets } from '../src/domain/semester';
+import { hasErrors } from '../src/domain/validate';
+import { commitMonth } from '../src/domain/mutations';
+
+function withVacancies() {
+  const s = seedSnapshot();
+  for (let i = 1; i <= 3; i++)
+    s.employees.push({ id: `vaga-${i}`, fullName: `Vaga G&P ${i}`, shortName: `Vaga G&P ${i}`, registration: null, sectorId: s.sectors[0].id, skillIds: [], admissionDate: '2027-02-01', status: 'active', restrictions: null, maxPerMonth: null, adminNotes: null });
+  return s;
+}
+
+describe('escala semestral', () => {
+  const start = { year: 2027, month: 1 };
+  it('preenche os 26 sábados, equilibra o semestre e respeita a data de início das vagas', () => {
+    const s = withVacancies();
+    const d = generateSemester(s, start, 4);
+    const days = semesterDays(d, start).filter((x) => x.kind !== 'extra');
+    expect(days.length).toBe(26);
+    for (const x of days) expect(x.members.filter((m) => m.employeeId).length).toBe(4);
+    const count = new Map<string, number>();
+    for (const x of days) for (const m of x.members) if (m.employeeId) count.set(m.employeeId, (count.get(m.employeeId) ?? 0) + 1);
+    const targets = semesterTargets(d, start, 4);
+    for (const [id, t] of Object.entries(targets)) expect(Math.abs((count.get(id) ?? 0) - t), id).toBeLessThanOrEqual(1.1);
+    for (const x of days.filter((y) => y.date < '2027-02-01')) expect(x.members.some((m) => m.employeeId?.startsWith('vaga'))).toBe(false);
+    for (const r of semesterIssues(d, start, '2026-12-14')) expect(hasErrors(r.issues), `${r.ym.month}`).toBe(false);
+    // salvar = aplicar os commits sobre o original produz a mesma escala
+    let saved = s;
+    for (const p of semesterCommits(d, start)) saved = commitMonth(saved, p);
+    expect(semesterDays(saved, start).map((x) => x.members.map((m) => m.employeeId).join())).toEqual(semesterDays(d, start).map((x) => x.members.map((m) => m.employeeId).join()));
+
+  });
+});
+
+describe('PDF do semestre', () => {
+  it('gera grade + minhas datas', async () => {
+    const { renderSemesterPdf } = await import('../src/features/print/semester');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const s = withVacancies();
+    const d = generateSemester(s, { year: 2027, month: 1 }, 4);
+    const doc = renderSemesterPdf(d, { year: 2027, month: 1 });
+    expect(doc.getNumberOfPages()).toBe(2);
+    mkdirSync('test-output', { recursive: true });
+    writeFileSync('test-output/semestre.pdf', Buffer.from(doc.output('arraybuffer')));
+  });
+});

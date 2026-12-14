@@ -1,7 +1,7 @@
 import { LOGO_APP } from '../../lib/logo';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { CalendarRange, ChartColumnBig, FlaskConical, History, LayoutDashboard, LogOut, Menu as MenuIcon, Printer, RotateCcw, Settings, ShieldCheck, Users, X } from 'lucide-react';
+import { CalendarDays, CalendarRange, ChartColumnBig, FlaskConical, History, LayoutDashboard, LogOut, Menu as MenuIcon, Printer, RotateCcw, Settings, ShieldCheck, Users, X } from 'lucide-react';
 import { useData } from '@/data/DataProvider';
 import { resetDemoData, setDemoRole } from '@/data/demoRepository';
 import { ROLE_LABEL, type Role } from '@/domain/types';
@@ -11,6 +11,7 @@ import { env } from '@/lib/env';
 
 const NAV = [
   { to: '/', label: 'Painel', icon: LayoutDashboard, end: true },
+  { to: '/semestre', label: 'Semestre', icon: CalendarDays },
   { to: '/escalas', label: 'Escalas', icon: CalendarRange },
   { to: '/colaboradores', label: 'Colaboradores', icon: Users },
   { to: '/frequencia', label: 'Frequência', icon: ChartColumnBig },

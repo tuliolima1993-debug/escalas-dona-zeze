@@ -13,6 +13,7 @@ import { HistoryPage } from '@/features/history/HistoryPage';
 import { PrintPage } from '@/features/print/PrintPage';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 import { SchedulePage } from '@/features/schedule/SchedulePage';
+import { SemesterPage } from '@/features/semester/SemesterPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { UsersPage } from '@/features/users/UsersPage';
 
@@ -28,6 +29,7 @@ const routes = [
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'escalas', element: <SchedulePage /> },
+      { path: 'semestre', element: <SemesterPage /> },
       { path: 'colaboradores', element: <EmployeesPage /> },
       { path: 'frequencia', element: <ReportsPage /> },
       { path: 'impressao', element: <PrintPage /> },
