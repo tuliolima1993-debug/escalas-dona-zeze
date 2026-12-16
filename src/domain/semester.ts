@@ -41,23 +41,76 @@ export function upcomingSemesters(today: ISODate, count = 3): YM[] {
 
 const isClosed = (s: Snapshot, ym: YM) => s.schedules.find((x) => x.year === ym.year && x.month === ym.month)?.status === 'closed';
 
-/**
- * Simula o semestre inteiro. Meses encerrados e sábados bloqueados ficam como estão.
- * Devolve um snapshot "rascunho" com os 6 meses preenchidos (nada é salvo).
- */
+/** Regras escolhidas na hora de gerar o semestre. */
+export interface SemesterRules {
+  perDay: number;
+  /** Considerar férias e indisponibilidades já registradas. */
+  considerUnavailability: boolean;
+  /** Mínimo / máximo de sábados por pessoa no semestre (proporcional para quem entra depois). */
+  minPerPerson: number | null;
+  maxPerPerson: number | null;
+  maxPerMonth: number;
+  avoidConsecutive: boolean;
+  /** Semanas mínimas entre dois sábados da mesma pessoa (0 = sem regra). */
+  minGapWeeks: number;
+}
+
+export const defaultRules = (s: Snapshot, perDay = s.settings.idealPerDay): SemesterRules => ({
+  perDay,
+  considerUnavailability: true,
+  minPerPerson: null,
+  maxPerPerson: null,
+  maxPerMonth: s.settings.maxPerMonth,
+  avoidConsecutive: s.settings.avoidConsecutive,
+  minGapWeeks: s.settings.minGapWeeks ?? 0,
+});
+
+export interface SemesterReport {
+  below: { employeeId: string; name: string; count: number; min: number }[];
+  above: { employeeId: string; name: string; count: number; max: number }[];
+  short: ISODate[];
+}
+
+/** Compat: gera com as regras padrão. */
 export function generateSemester(s: Snapshot, start: YM, perDay: number): Snapshot {
+  return generateSemesterWithRules(s, start, defaultRules(s, perDay)).draft;
+}
+
+/** Limite proporcional ao tempo disponível no semestre (quem entra em fevereiro tem limite menor). */
+function scaled(s: Snapshot, start: YM, id: string, v: number | null, round: (n: number) => number) {
+  if (v == null) return null;
+  const sats = semesterMonths(start.year, start.month).reduce((n, m) => n + saturdaysOfMonth(m.year, m.month).length, 0);
+  return round((v * availableSaturdays(s, start, id)) / Math.max(sats, 1));
+}
+
+/**
+ * Simula o semestre inteiro com as regras escolhidas. Meses encerrados e sábados bloqueados ficam
+ * como estão. Devolve o rascunho (nada é salvo) e um relatório do que não foi possível cumprir.
+ */
+export function generateSemesterWithRules(s: Snapshot, start: YM, rules: SemesterRules): { draft: Snapshot; report: SemesterReport } {
   const months = semesterMonths(start.year, start.month);
   const semStart = monthStart(start.year, start.month);
   let sim: Snapshot = structuredClone(s);
-  // no rascunho o semestre é a referência; cotas mensais antigas não se aplicam
   for (const sc of sim.schedules) if (months.some((m) => m.year === sc.year && m.month === sc.month)) sc.useQuotas = false;
+  // sem considerar férias: o motor não enxerga as indisponibilidades (a data de admissão continua valendo)
+  const realUnav = sim.unavailability;
+  if (!rules.considerUnavailability) sim.unavailability = [];
+  const active = sim.employees.filter((e) => e.status === 'active');
+  const maxOf = Object.fromEntries(active.map((e) => [e.id, scaled(sim, start, e.id, rules.maxPerPerson, Math.round)]));
+  const ideal = Math.min(rules.perDay, sim.settings.maxPerDay);
+
   for (const ym of months) {
     if (isClosed(sim, ym)) continue;
-    const ideal = Math.min(perDay, sim.settings.maxPerDay);
+    const used = new Map<string, number>();
+    for (const p of pastParticipations(sim, monthStart(ym.year, ym.month), 0)) if (p.date >= semStart) used.set(p.employeeId, (used.get(p.employeeId) ?? 0) + 1);
     let best: Snapshot | null = null;
-    // se o limite mensal por pessoa não permitir completar os sábados, aceita uma vez a mais (até 5)
-    for (let cap = sim.settings.maxPerMonth; cap <= 5; cap++) {
-      const input = buildGenerateInput(sim, ym.year, ym.month, { idealPerDay: ideal, maxPerMonth: cap, quotas: undefined });
+    for (let cap = Math.max(1, rules.maxPerMonth); cap <= 5; cap++) {
+      const quotas = rules.maxPerPerson != null
+        ? Object.fromEntries(active.map((e) => [e.id, Math.max(0, Math.min(cap, (maxOf[e.id] ?? cap) - (used.get(e.id) ?? 0)))]))
+        : undefined;
+      const input = buildGenerateInput(sim, ym.year, ym.month, {
+        idealPerDay: ideal, maxPerMonth: cap, quotas, avoidConsecutive: rules.avoidConsecutive, minGapWeeks: rules.minGapWeeks,
+      });
       input.history = [
         ...pastParticipations(sim, monthStart(ym.year, ym.month), 0).filter((p) => p.date >= semStart),
         ...catchUp(sim, semStart, monthStart(ym.year, ym.month), ideal),
@@ -71,7 +124,77 @@ export function generateSemester(s: Snapshot, start: YM, perDay: number): Snapsh
     }
     sim = best!;
   }
-  return sim;
+
+  if (rules.minPerPerson != null) sim = enforceMin(sim, start, rules);
+  sim.unavailability = realUnav;
+  return { draft: sim, report: semesterReport(sim, start, rules) };
+}
+
+const countIn = (s: Snapshot, start: YM) => {
+  const c = new Map<string, number>();
+  for (const d of semesterDays(s, start)) if (d.kind !== 'extra') for (const m of d.members) if (m.employeeId) c.set(m.employeeId, (c.get(m.employeeId) ?? 0) + 1);
+  return c;
+};
+
+/** Garante o mínimo: troca, em sábados livres, alguém que tem sobra por quem está abaixo do mínimo. */
+function enforceMin(prev: Snapshot, start: YM, rules: SemesterRules): Snapshot {
+  const s = structuredClone(prev);
+  const active = s.employees.filter((e) => e.status === 'active');
+  const minOf = Object.fromEntries(active.map((e) => [e.id, scaled(s, start, e.id, rules.minPerPerson, Math.floor) ?? 0]));
+  const wd = new Map(s.workDays.map((w) => [w.id, w]));
+  const closed = new Set(s.schedules.filter((x) => x.status === 'closed').map((x) => x.id));
+  const isAvail = (id: string, date: ISODate) => {
+    const e = s.employees.find((x) => x.id === id)!;
+    if (e.admissionDate && date < e.admissionDate) return false;
+    return !rules.considerUnavailability || !s.unavailability.some((u) => u.employeeId === id && date >= u.startDate && date <= u.endDate);
+  };
+  const gap = Math.max(rules.avoidConsecutive ? 2 : 1, rules.minGapWeeks || 0);
+  for (let iter = 0; iter < 400; iter++) {
+    const count = countIn(s, start);
+    const under = active.filter((e) => (count.get(e.id) ?? 0) < minOf[e.id]).sort((a, b) => (count.get(a.id) ?? 0) - (count.get(b.id) ?? 0));
+    if (!under.length) break;
+    let moved = false;
+    for (const p of under) {
+      const sd = semesterDays(s, start);
+      const semDates = new Set(sd.map((d) => d.date));
+      const mine = sd.filter((d) => d.members.some((m) => m.employeeId === p.id)).map((d) => d.date);
+      const farEnough = (date: ISODate) => mine.every((x) => Math.abs((Date.parse(x) - Date.parse(date)) / 6048e5) >= gap - 0.01);
+      for (const a of s.assignments) {
+        if (a.status !== 'active' || !a.employeeId || a.employeeId === p.id) continue;
+        const w = wd.get(a.workDayId);
+        if (!w || w.locked || w.kind === 'extra' || closed.has(w.scheduleId)) continue;
+        if (!semDates.has(w.date)) continue;
+        const cm = count.get(a.employeeId) ?? 0;
+        if (cm <= (minOf[a.employeeId] ?? 0) || cm <= (count.get(p.id) ?? 0) + 1) continue;
+        if (a.activityId && !p.skillIds.includes(a.activityId)) continue;
+        if (a.requiredSkillId && !p.skillIds.includes(a.requiredSkillId)) continue;
+        if (!isAvail(p.id, w.date) || !farEnough(w.date)) continue;
+        if (s.assignments.some((x) => x.status === 'active' && x.workDayId === w.id && x.employeeId === p.id)) continue;
+        a.employeeId = p.id;
+        moved = true;
+        break;
+      }
+      if (moved) break;
+    }
+    if (!moved) break;
+  }
+  return s;
+}
+
+export function semesterReport(s: Snapshot, start: YM, rules: SemesterRules): SemesterReport {
+  const count = countIn(s, start);
+  const active = s.employees.filter((e) => e.status === 'active');
+  const below: SemesterReport['below'] = [], above: SemesterReport['above'] = [];
+  for (const e of active) {
+    const n = count.get(e.id) ?? 0;
+    const mn = scaled(s, start, e.id, rules.minPerPerson, Math.floor);
+    const mx = scaled(s, start, e.id, rules.maxPerPerson, Math.round);
+    if (mn != null && n < mn) below.push({ employeeId: e.id, name: e.shortName, count: n, min: mn });
+    if (mx != null && n > mx) above.push({ employeeId: e.id, name: e.shortName, count: n, max: mx });
+  }
+  const ideal = Math.min(rules.perDay, s.settings.maxPerDay);
+  const short = semesterDays(s, start).filter((d) => d.kind !== 'extra' && !d.locked && d.members.filter((m) => m.employeeId).length < ideal).map((d) => d.date);
+  return { below, above, short };
 }
 
 /**

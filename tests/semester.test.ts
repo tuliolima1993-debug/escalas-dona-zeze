@@ -57,3 +57,20 @@ describe('férias registradas depois da escala salva', () => {
     expect(inMarch(generateSemester(s, start, 4))).toBe(0);
   });
 });
+
+describe('regras do semestre', () => {
+  it('respeita mínimo e máximo por pessoa e pode ignorar férias', async () => {
+    const { generateSemesterWithRules, defaultRules } = await import('../src/domain/semester');
+    const start = { year: 2027, month: 1 };
+    const s = withVacancies();
+    const t = s.employees.find((e) => e.shortName.startsWith('Tatiana'))!;
+    s.unavailability.push({ id: 'f', employeeId: t.id, startDate: '2027-03-01', endDate: '2027-03-31', reason: 'Férias' });
+    const r = generateSemesterWithRules(s, start, { ...defaultRules(s, 4), minPerPerson: 8, maxPerPerson: 9 });
+    expect(r.report.below).toEqual([]);
+    expect(r.report.above).toEqual([]);
+    const inMarch = (x: typeof s) => semesterDays(x, start).filter((d) => d.date.startsWith('2027-03') && d.members.some((m) => m.employeeId === t.id)).length;
+    expect(inMarch(r.draft)).toBe(0);
+    const r2 = generateSemesterWithRules(s, start, { ...defaultRules(s, 4), considerUnavailability: false });
+    expect(r2.draft.unavailability.length).toBe(s.unavailability.length);
+  });
+});

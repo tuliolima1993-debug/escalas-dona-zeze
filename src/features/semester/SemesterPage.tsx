@@ -6,8 +6,8 @@ import { useSnapshot } from '@/data/DataProvider';
 import { fmtShift, fmtShort, saturdaysOfMonth } from '@/domain/dates';
 import { addAssignment, DomainError, removeAssignment, uid } from '@/domain/mutations';
 import {
-  availableSaturdays, generateSemester, semesterCommits, semesterDays, semesterIssues, semesterLabel, semesterMonths,
-  semesterTargets, upcomingSemesters, type YM,
+  availableSaturdays, defaultRules, generateSemesterWithRules, semesterCommits, semesterDays, semesterIssues, semesterLabel, semesterMonths,
+  semesterTargets, upcomingSemesters, type SemesterReport, type SemesterRules, type YM,
 } from '@/domain/semester';
 import { hasErrors } from '@/domain/validate';
 import type { Snapshot } from '@/domain/types';
@@ -40,6 +40,11 @@ export function SemesterPage() {
   const [perDay, setPerDay] = useState(s.settings.idealPerDay);
   const [draft, setDraft] = useState<Snapshot | null>(null);
   const [vacOpen, setVacOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [report, setReport] = useState<SemesterReport | null>(null);
+  const [confirmShort, setConfirmShort] = useState(false);
+  /** Saídas marcadas em vermelho: quem foi tirado de cada sábado e qual atividade fazia (para quem entrar no lugar). */
+  const [removed, setRemoved] = useState<Record<string, { employeeId: string; name: string; activityId: string | null }[]>>({});
   const view = draft ?? s;
 
   const days = useMemo(() => semesterDays(view, start), [view, startKey]);
@@ -82,9 +87,14 @@ export function SemesterPage() {
     if (locked.length) toast.warning(`Sábado(s) bloqueado(s) não foram alterados: ${locked.map((c) => `${c.name} em ${fmtShort(c.date)}`).join(', ')}. Desbloqueie em Escalas para mudar.`, { duration: 12000 });
   }
 
-  function generate() {
+  function generate(rules: SemesterRules) {
     try {
-      setDraft(generateSemester(toDraft(s, start), start, perDay));
+      const r = generateSemesterWithRules(toDraft(s, start), start, rules);
+      setPerDay(rules.perDay);
+      setDraft(r.draft);
+      setReport(r.report);
+      setRemoved({});
+      setRulesOpen(false);
       toast.success('Sugestão pronta. Confira, ajuste clicando nas células e salve.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível gerar.');
@@ -97,14 +107,37 @@ export function SemesterPage() {
     const day = semesterDays(base, start).find((d) => d.date === date)!;
     const m = day.members.find((x) => x.employeeId === empId);
     try {
-      setDraft(m ? removeAssignment(base, m.key) : addAssignment(base, date, { employeeId: empId, activityId: null, reservedLabel: null, requiredSkillId: null }));
+      if (m) {
+        setDraft(removeAssignment(base, m.key));
+        const name = view.employees.find((e) => e.id === empId)?.shortName ?? '';
+        setRemoved((r) => ({ ...r, [date]: [...(r[date] ?? []), { employeeId: empId, name, activityId: m.activityId }] }));
+      } else {
+        // se alguém saiu deste sábado, quem entra herda a atividade (ex.: Clonagem), quando tiver a habilidade
+        const emp = view.employees.find((e) => e.id === empId);
+        const out = (removed[date] ?? []).filter((x) => x.employeeId !== empId);
+        const heir = out.find((x) => !x.activityId || emp?.skillIds.includes(x.activityId)) ?? out[0];
+        const act = heir?.activityId && emp?.skillIds.includes(heir.activityId) ? heir.activityId : null;
+        setDraft(addAssignment(base, date, { employeeId: empId, activityId: act, reservedLabel: null, requiredSkillId: null }));
+        setRemoved((r) => {
+          const list = (r[date] ?? []).filter((x) => x.employeeId !== empId);
+          const i = heir ? list.indexOf(heir) : -1;
+          const next = i >= 0 ? [...list.slice(0, i), ...list.slice(i + 1)] : list.slice(1);
+          const copy = { ...r };
+          if (next.length) copy[date] = next; else delete copy[date];
+          return copy;
+        });
+      }
     } catch (e) {
       toast.error(e instanceof DomainError ? e.message : 'Não foi possível alterar.');
     }
   }
 
-  async function save() {
+  const shortDays = days.filter((d) => d.kind !== 'extra' && !d.locked && d.members.filter((m) => m.employeeId).length < Math.min(d.idealSize ?? perDay, s.settings.maxPerDay));
+
+  async function save(force = false) {
     if (!draft) return;
+    if (shortDays.length && !force) return setConfirmShort(true);
+    setConfirmShort(false);
     const months = semesterMonths(start.year, start.month);
     const ok = await run(async (r) => {
       for (const m of months) {
@@ -113,7 +146,7 @@ export function SemesterPage() {
       }
       for (const p of semesterCommits(draft, start)) await r.commitMonth(p);
     }, `Semestre ${semesterLabel(start.year, start.month)} salvo. Escalas, assinaturas e 5x2 já usam esta escala.`);
-    if (ok) setDraft(null);
+    if (ok) { setDraft(null); setRemoved({}); setReport(null); }
   }
 
   function pdf() {
@@ -144,24 +177,20 @@ export function SemesterPage() {
           <>
             <Button variant="outline" onClick={pdf} disabled={!filled}><FileDown className="h-4 w-4" />PDF do semestre</Button>
             {can.edit && <Button variant="outline" onClick={() => setVacOpen(true)}><UserPlus className="h-4 w-4" />Vagas a contratar</Button>}
-            {can.edit && <Button variant={draft ? 'outline' : 'default'} onClick={generate}><Sparkles className="h-4 w-4" />{filled ? 'Gerar nova sugestão' : 'Gerar sugestão'}</Button>}
-            {draft && <Button variant="ghost" onClick={() => setDraft(null)}><X className="h-4 w-4" />Descartar</Button>}
-            {draft && <Button onClick={save}><Save className="h-4 w-4" />Salvar semestre</Button>}
+            {can.edit && <Button variant={draft ? 'outline' : 'default'} onClick={() => setRulesOpen(true)}><Sparkles className="h-4 w-4" />{filled ? 'Gerar nova sugestão' : 'Gerar sugestão'}</Button>}
+            {draft && <Button variant="ghost" onClick={() => { setDraft(null); setRemoved({}); setReport(null); }}><X className="h-4 w-4" />Descartar</Button>}
+            {draft && <Button onClick={() => save()}><Save className="h-4 w-4" />Salvar semestre</Button>}
           </>
         }
       />
 
       <div className="mb-4 flex flex-wrap items-end gap-4">
         <Field label="Semestre" className="w-56">
-          <Select value={startKey} onChange={(e) => { setStartKey(e.target.value); setDraft(null); }}>
+          <Select value={startKey} onChange={(e) => { setStartKey(e.target.value); setDraft(null); setRemoved({}); setReport(null); }}>
             {options.map((o) => <option key={`${o.year}-${o.month}`} value={`${o.year}-${o.month}`}>{semesterLabel(o.year, o.month)}</option>)}
           </Select>
         </Field>
-        <Field label="Pessoas por sábado" className="w-40">
-          <Select value={perDay} onChange={(e) => setPerDay(Number(e.target.value))}>
-            {Array.from({ length: Math.max(1, s.settings.maxPerDay - 1) }, (_, i) => i + 2).filter((n) => n <= s.settings.maxPerDay).map((n) => <option key={n} value={n}>{n}</option>)}
-          </Select>
-        </Field>
+        <div className="rounded-xl border px-3 py-2 text-sm"><span className="text-muted-foreground">Pessoas por sábado: </span><b>{perDay}</b></div>
         <div className="grid flex-1 grid-cols-3 gap-3 min-w-[420px]">
           <Kpi label="Sábados no semestre" value={String(sats)} />
           <Kpi label="Sugestão por pessoa" value={`${Math.floor(avg)} a ${Math.ceil(maxT)}`} />
@@ -169,6 +198,21 @@ export function SemesterPage() {
         </div>
       </div>
 
+      {Object.keys(removed).length > 0 && (
+        <div className="mb-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <b>Trocas pendentes:</b>{' '}
+          {Object.entries(removed).sort().map(([d, l]) => `${fmtShort(d)} (saiu ${l.map((x) => x.name).join(', ')})`).join(' · ')}
+          <span className="block text-xs">Clique na casa de outra pessoa nesse mesmo sábado para colocá-la no lugar. Quem entra herda a atividade de quem saiu (ex.: Clonagem), se tiver a habilidade.</span>
+        </div>
+      )}
+      {report && (report.below.length > 0 || report.above.length > 0 || report.short.length > 0) && (
+        <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <b>Regras que não deu para cumprir totalmente:</b>
+          {report.below.length > 0 && <div>Abaixo do mínimo: {report.below.map((x) => `${x.name} (${x.count}/${x.min})`).join(', ')}</div>}
+          {report.above.length > 0 && <div>Acima do máximo: {report.above.map((x) => `${x.name} (${x.count}/${x.max})`).join(', ')}</div>}
+          {report.short.length > 0 && <div>Sábados incompletos: {report.short.map(fmtShort).join(', ')} (faltou gente disponível com as regras escolhidas)</div>}
+        </div>
+      )}
       {conflicts.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           <span className="font-semibold">Escalado(a) durante férias/afastamento:</span>
@@ -208,6 +252,7 @@ export function SemesterPage() {
                 return (
                   <th key={d.date} title={`${extra ? d.label ?? 'Data extra' : 'Sábado'} ${fmtShort(d.date)} · ${fmtShift(d.startTime, d.endTime)}`} className="border-l border-b px-0.5 py-1">
                     <div className={cn('mx-auto w-7 rounded py-0.5 font-bold text-white', extra && 'ring-2 ring-red-400')} style={{ background: color }}>{Number(d.date.slice(8))}</div>
+                    {shortDays.some((x) => x.date === d.date) && <div className="mt-0.5 animate-pulse rounded bg-red-600 px-0.5 text-[9px] font-black leading-tight text-white">falta {Math.min(d.idealSize ?? perDay, s.settings.maxPerDay) - d.members.filter((m) => m.employeeId).length}</div>}
                   </th>
                 );
               })}
@@ -229,6 +274,7 @@ export function SemesterPage() {
                   {days.map((d) => {
                     const on = d.members.some((m) => m.employeeId === e.id);
                     const na = unavailable(e.id, d.date);
+                    const out = !on && (removed[d.date] ?? []).some((x) => x.employeeId === e.id);
                     return (
                       <td key={d.date} className="border-b border-l p-0.5">
                         <button
@@ -237,11 +283,12 @@ export function SemesterPage() {
                           onClick={() => toggle(e.id, d.date)}
                           className={cn(
                             'block h-6 w-full rounded transition-colors',
+                            out ? 'border-2 border-dashed border-red-500 bg-red-100 text-[11px] font-black leading-none text-red-600 hover:bg-red-200' :
                             on && na ? 'bg-red-500 ring-2 ring-red-300 hover:bg-red-600' : on ? (vac ? 'bg-violet-500 hover:bg-violet-600' : 'bg-emerald-600 hover:bg-emerald-700') : na ? 'cursor-not-allowed bg-slate-200' : 'hover:bg-emerald-100',
                           )}
                           aria-label={`${e.shortName} ${fmtShort(d.date)}`}
-                          title={on && na ? `${e.shortName} está indisponível em ${fmtShort(d.date)} (férias/afastamento) — clique para tirar` : undefined}
-                        />
+                          title={out ? `Você tirou ${e.shortName} de ${fmtShort(d.date)}: coloque outra pessoa neste sábado (ou clique aqui para desfazer)` : on && na ? `${e.shortName} está indisponível em ${fmtShort(d.date)} (férias/afastamento) — clique para tirar` : undefined}
+                        >{out ? '×' : null}</button>
                       </td>
                     );
                   })}
@@ -286,6 +333,21 @@ export function SemesterPage() {
       </div>
 
       <VacancyDialog open={vacOpen} onOpenChange={setVacOpen} start={start} />
+      {rulesOpen && <RulesDialog onClose={() => setRulesOpen(false)} onGenerate={generate} start={start} />}
+      <Dialog open={confirmShort} onOpenChange={setConfirmShort}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Há sábados incompletos</DialogTitle>
+            <DialogDescription>
+              {shortDays.map((d) => `${fmtShort(d.date)}: ${d.members.filter((m) => m.employeeId).length} de ${Math.min(d.idealSize ?? perDay, s.settings.maxPerDay)}`).join(' · ')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmShort(false)}>Voltar e completar</Button>
+            <Button variant="destructive" onClick={() => save(true)}>Salvar mesmo assim</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -349,6 +411,92 @@ function VacancyDialog({ open, onOpenChange, start }: { open: boolean; onOpenCha
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button onClick={create}><UserPlus className="h-4 w-4" />Criar vagas</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const RULES_KEY = 'dzc-semestre-regras';
+
+/** Janela de regras antes de gerar o semestre. */
+function RulesDialog({ onClose, onGenerate, start }: { onClose: () => void; onGenerate: (r: SemesterRules) => void; start: YM }) {
+  const { s } = useSnapshot();
+  const [r, setR] = useState<SemesterRules>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RULES_KEY) || 'null');
+      return saved ? { ...defaultRules(s), ...saved } : defaultRules(s);
+    } catch { return defaultRules(s); }
+  });
+  const set = <K extends keyof SemesterRules>(k: K, v: SemesterRules[K]) => setR((x) => ({ ...x, [k]: v }));
+  const targets = semesterTargets(s, start, r.perDay);
+  const full = Math.max(0, ...Object.values(targets));
+  const ms = semesterMonths(start.year, start.month);
+  const sems = `${ms[0].year}-${String(ms[0].month).padStart(2, '0')}-01`;
+  const last = ms[5];
+  const seme = `${last.year}-${String(last.month).padStart(2, '0')}-31`;
+  const unav = s.unavailability.filter((u) => u.endDate >= sems && u.startDate <= seme);
+  const nameOf = (id: string) => s.employees.find((e) => e.id === id)?.shortName ?? '';
+  const err = r.minPerPerson != null && r.maxPerPerson != null && r.minPerPerson > r.maxPerPerson ? 'O mínimo não pode ser maior que o máximo.' : null;
+  const num = (v: string) => (v === '' ? null : Math.max(0, Math.min(26, Number(v))));
+
+  function go() {
+    if (err) return;
+    try { localStorage.setItem(RULES_KEY, JSON.stringify(r)); } catch { /* ok */ }
+    onGenerate(r);
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent wide>
+        <DialogHeader>
+          <DialogTitle>Regras para gerar o semestre</DialogTitle>
+          <DialogDescription>{semesterLabel(start.year, start.month)} · a sugestão segue estas regras e você ainda pode ajustar clicando antes de salvar.</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Pessoas por sábado">
+              <Select value={r.perDay} onChange={(e) => set('perDay', Number(e.target.value))}>
+                {Array.from({ length: s.settings.maxPerDay }, (_, i) => i + 1).filter((n) => n >= 2).map((n) => <option key={n} value={n}>{n}</option>)}
+              </Select>
+            </Field>
+            <Field label="Mínimo de sábados por pessoa (semestre)" hint="Vazio = sem mínimo">
+              <Input type="number" min={0} max={26} value={r.minPerPerson ?? ''} onChange={(e) => set('minPerPerson', num(e.target.value))} placeholder="sem mínimo" />
+            </Field>
+            <Field label="Máximo de sábados por pessoa (semestre)" hint="Vazio = sem máximo" error={err ?? undefined}>
+              <Input type="number" min={0} max={26} value={r.maxPerPerson ?? ''} onChange={(e) => set('maxPerPerson', num(e.target.value))} placeholder="sem máximo" />
+            </Field>
+            <Field label="Máximo por pessoa no mês">
+              <Select value={r.maxPerMonth} onChange={(e) => set('maxPerMonth', Number(e.target.value))}>
+                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}x</option>)}
+              </Select>
+            </Field>
+            <Field label="Intervalo desejado entre sábados" hint="Preferência: usado quando possível">
+              <Select value={r.minGapWeeks} onChange={(e) => set('minGapWeeks', Number(e.target.value))}>
+                <option value={0}>sem preferência</option>
+                {[2, 3, 4].map((n) => <option key={n} value={n}>a cada {n} semanas ou mais</option>)}
+              </Select>
+            </Field>
+            <div className="flex flex-col justify-center gap-2 pt-4 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={r.avoidConsecutive} onChange={(e) => set('avoidConsecutive', e.target.checked)} />Não repetir em sábados seguidos</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={r.considerUnavailability} onChange={(e) => set('considerUnavailability', e.target.checked)} />Considerar férias e afastamentos previstos</label>
+            </div>
+          </div>
+          <div className="rounded-xl bg-muted px-4 py-3 text-sm">
+            <b>Sugestão do sistema:</b> com {r.perDay} por sábado, quem fica disponível o semestre todo faz cerca de <b>{full.toFixed(1).replace('.', ',')}</b> sábados.
+            Mínimo e máximo são <b>proporcionais</b> para quem entra depois (ex.: admitidos em fevereiro).
+          </div>
+          {r.considerUnavailability && (
+            <div className="text-sm">
+              <b>Férias e afastamentos no período ({unav.length}):</b>{' '}
+              {unav.length ? unav.map((u) => `${nameOf(u.employeeId)} ${fmtShort(u.startDate)}${u.endDate !== u.startDate ? `–${fmtShort(u.endDate)}` : ''}`).join(' · ') : 'nenhum registrado (cadastre em Colaboradores → Disponibilidade).'}
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">Sempre valem: pelo menos 1 de Clonagem por sábado, limite do transporte ({s.settings.maxPerDay}), data de admissão, sábados bloqueados e meses encerrados ficam como estão.</p>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button onClick={go} disabled={!!err}><Sparkles className="h-4 w-4" />Gerar sugestão</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
