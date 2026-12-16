@@ -55,6 +55,7 @@ export function AppShell() {
         {nav}
         <div className="mt-auto rounded-xl bg-white/5 p-3 text-xs text-emerald-100/70">
           {demo ? <p className="flex items-center gap-2 font-semibold text-amber-300"><FlaskConical className="h-4 w-4" />Modo demonstração</p> : <p>{env.openAccess ? 'Acesso aberto (sem senha)' : 'Conectado ao Supabase'}</p>}
+          <p className="mt-1 text-[11px] text-emerald-100/50">Versão de {__APP_VERSION__}</p>
         </div>
       </aside>
 
