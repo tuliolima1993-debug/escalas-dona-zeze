@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { fmtShift, fmtShort } from '@/domain/dates';
-import { semesterDays, semesterLabel, semesterMonths, type YM } from '@/domain/semester';
+import { dayCoverage, mandatorySkills, semesterDays, semesterLabel, semesterMonths, type YM } from '@/domain/semester';
 import type { Snapshot } from '@/domain/types';
 import { GREEN, header, type DocModel } from './docs';
 import { PERIOD_COLOR, periodOf } from './layout';
@@ -23,6 +23,9 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
     .filter((e) => e.status === 'active' || days.some((d) => d.members.some((x) => x.employeeId === e.id)))
     .sort((a, b) => Number(isVacancy(a.shortName)) - Number(isVacancy(b.shortName)) || a.fullName.localeCompare(b.fullName));
   const regular = days.filter((d) => d.kind !== 'extra');
+  const mand = mandatorySkills(s);
+  const mainSkill = mand[0]?.skill;
+  const AMBER: [number, number, number] = [219, 39, 119]; // rosa: distinto das cores de período
   const shifts = Array.from(new Set(regular.map((d) => fmtShift(d.startTime, d.endTime))));
   const common = shifts.length === 1 ? shifts[0] : '';
   const model = { org: 'ESCALA SEMESTRAL — SÁBADOS', monthText: label, shift: common } as unknown as DocModel;
@@ -39,7 +42,7 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
   const colW = (W - 2 * m - nameW - totW) / days.length;
   const monthH = 6.5, dayH = 7.5;
   const legendH = 8;
-  const rowH = Math.min(9, (H - m - legendH - 3 - (y + monthH + dayH)) / Math.max(people.length + 1, 1));
+  const rowH = Math.min(9, (H - m - legendH - 3 - (y + monthH + dayH)) / Math.max(people.length + (mainSkill ? 1.2 : 0) + 0.3, 1));
   const x0 = m + nameW;
   const uniform = (w: number, start: number) => {
     doc.setFont('helvetica', 'bold');
@@ -47,7 +50,7 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
     for (const e of people) { doc.setFontSize(pt); while (pt > 6.5 && doc.getTextWidth(e.fullName) > w) { pt -= 0.25; doc.setFontSize(pt); } }
     return pt;
   };
-  const namePt = uniform(nameW - 3, Math.min(11, rowH * 1.45));
+  const namePt = uniform(nameW - 7.5, Math.min(11, rowH * 1.45));
 
   // meses
   let i = 0;
@@ -83,15 +86,34 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
     doc.setFont('helvetica', vac ? 'bolditalic' : 'bold');
     doc.setTextColor(...(vac ? [91, 33, 182] as [number, number, number] : [15, 23, 42] as [number, number, number]));
     doc.setFontSize(namePt);
-    doc.text(e.fullName, m + 1.5, ry + rowH / 2, { baseline: 'middle' });
+    const apt = mainSkill && e.skillIds.includes(mainSkill.id);
+    if (apt) {
+      doc.setFillColor(...AMBER);
+      doc.circle(m + 3, ry + rowH / 2, 2, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(7);
+      doc.text(mainSkill!.name[0], m + 3, ry + rowH / 2, { align: 'center', baseline: 'middle' });
+      doc.setFontSize(namePt);
+      doc.setTextColor(...(vac ? [91, 33, 182] as [number, number, number] : [15, 23, 42] as [number, number, number]));
+    }
+    doc.text(e.fullName, m + 6, ry + rowH / 2, { baseline: 'middle' });
     let n = 0;
     days.forEach((d, k) => {
-      const on = d.members.some((x) => x.employeeId === e.id);
+      const mem = d.members.find((x) => x.employeeId === e.id);
+      const on = !!mem;
       const cx = x0 + k * colW;
       if (on) {
         if (d.kind !== 'extra') n++;
-        doc.setFillColor(...(vac ? [139, 92, 246] as [number, number, number] : [5, 150, 105] as [number, number, number]));
+        const isMand = !!mem?.activityId && mand.some((r) => r.skillId === mem.activityId);
+        doc.setFillColor(...(isMand ? AMBER : vac ? [139, 92, 246] as [number, number, number] : [5, 150, 105] as [number, number, number]));
         doc.roundedRect(cx + 0.8, ry + 0.9, colW - 1.6, rowH - 1.8, 1, 1, 'F');
+        if (isMand) {
+          const sk = mand.find((r) => r.skillId === mem!.activityId)!.skill;
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(Math.min(9, rowH * 1.2));
+          doc.setTextColor(255, 255, 255);
+          doc.text(sk.name[0], cx + colW / 2, ry + rowH / 2, { align: 'center', baseline: 'middle' });
+        }
       } else if (unavailable(e.id, d.date)) {
         doc.setFillColor(226, 232, 240);
         doc.rect(cx + 0.8, ry + 0.9, colW - 1.6, rowH - 1.8, 'F');
@@ -99,15 +121,47 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
     });
     void n;
   });
-  const gy = y + people.length * rowH;
+  let gy = y + people.length * rowH;
+  if (mainSkill) {
+    const cy = gy + 0.6;
+    const ch = rowH * 1.1;
+    doc.setFillColor(253, 242, 248);
+    doc.rect(m, cy, W - 2 * m, ch, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(Math.min(10, ch * 1.3));
+    doc.setTextColor(...AMBER);
+    doc.text(`${mainSkill.name.toUpperCase()} COBERTA`, m + 1.5, cy + ch / 2, { baseline: 'middle' });
+    days.forEach((d, k) => {
+      if (!d.members.length) return;
+      const ok = dayCoverage(s, d).length === 0;
+      const cx = x0 + (k + 0.5) * colW, my = cy + ch / 2;
+      doc.setLineWidth(0.7);
+      if (ok) {
+        doc.setDrawColor(5, 150, 105);
+        doc.line(cx - 1.6, my, cx - 0.4, my + 1.3);
+        doc.line(cx - 0.4, my + 1.3, cx + 1.8, my - 1.5);
+      } else {
+        doc.setFillColor(220, 38, 38);
+        doc.roundedRect(cx - 2.2, my - 2.2, 4.4, 4.4, 0.8, 0.8, 'F');
+        doc.setDrawColor(255, 255, 255);
+        doc.line(cx - 1.1, my - 1.1, cx + 1.1, my + 1.1);
+        doc.line(cx + 1.1, my - 1.1, cx - 1.1, my + 1.1);
+      }
+    });
+    doc.setDrawColor(244, 114, 182);
+    doc.setLineWidth(0.4);
+    doc.rect(m, cy, W - 2 * m, ch);
+    gy = cy + ch;
+  }
+  const gridBottom = y + people.length * rowH;
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.2);
   for (let r = 0; r <= people.length; r++) doc.line(m, y + r * rowH, W - m, y + r * rowH);
-  for (let k = 0; k <= days.length; k++) doc.line(x0 + k * colW, y, x0 + k * colW, gy);
+  for (let k = 0; k <= days.length; k++) doc.line(x0 + k * colW, y, x0 + k * colW, gridBottom);
   // divisões entre meses mais fortes
   doc.setDrawColor(100, 116, 139);
   doc.setLineWidth(0.5);
-  days.forEach((d, k) => { if (k > 0 && days[k - 1].ym.month !== d.ym.month) doc.line(x0 + k * colW, y - dayH, x0 + k * colW, gy); });
+  days.forEach((d, k) => { if (k > 0 && days[k - 1].ym.month !== d.ym.month) doc.line(x0 + k * colW, y - dayH, x0 + k * colW, gridBottom); });
 
   // legenda
   const ly = gy + 3 + legendH / 2;
@@ -122,6 +176,7 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
     lx += 6.5 + doc.getTextWidth(text) + 6;
   };
   chip([5, 150, 105], 'vem no sábado', true);
+  if (mainSkill) chip(AMBER, `${mainSkill.name[0]} = faz ${mainSkill.name} (bolinha no nome = apto)`, true);
   if (people.some((e) => isVacancy(e.shortName))) chip([139, 92, 246], 'vaga a contratar', true);
   chip([226, 232, 240], 'indisponível (treinamento, férias)');
   for (const per of ['MANHÃ', 'TARDE', 'NOITE']) chip(hex(PERIOD_COLOR[per]), per.toLowerCase(), true);

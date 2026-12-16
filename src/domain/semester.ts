@@ -8,7 +8,7 @@ import { buildGenerateInput, resultToCommit } from './generate-input';
 import { commitMonth, updateWorkDay, type CommitPayload } from './mutations';
 import { generateSchedule } from './scheduler';
 import { dayViewsFor, lastWorkedBefore, pastParticipations } from './stats';
-import { validateMonth, type Issue } from './validate';
+import { countActivities, dayRequirements, validateMonth, type DayView, type Issue } from './validate';
 import type { ISODate, Snapshot } from './types';
 
 export interface YM { year: number; month: number }
@@ -290,4 +290,21 @@ export function setSemesterTime(prev: Snapshot, start: YM, startTime: string, en
     s = updateWorkDay(s, d.date, { startTime, endTime });
   }
   return s;
+}
+
+/** Atividades obrigatórias (ex.: Clonagem) com o nome e a cor. */
+export function mandatorySkills(s: Snapshot) {
+  return s.requirements
+    .filter((r) => r.mandatory && r.minCount > 0)
+    .map((r) => ({ ...r, skill: s.skills.find((k) => k.id === r.skillId) }))
+    .filter((r): r is typeof r & { skill: NonNullable<typeof r.skill> } => !!r.skill);
+}
+
+/** Cobertura das atividades obrigatórias num sábado: o que falta (vazio = coberto). */
+export function dayCoverage(s: Snapshot, d: DayView): { skillId: string; name: string; have: number; need: number }[] {
+  const counts = countActivities(d);
+  return dayRequirements(d, s.requirements)
+    .filter((r) => r.mandatory && r.minCount > 0)
+    .map((r) => ({ skillId: r.skillId, name: s.skills.find((k) => k.id === r.skillId)?.name ?? 'Atividade', have: counts[r.skillId]?.confirmed ?? 0, need: r.minCount }))
+    .filter((x) => x.have < x.need);
 }

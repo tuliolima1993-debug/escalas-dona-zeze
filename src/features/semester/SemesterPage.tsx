@@ -7,7 +7,7 @@ import { fmtShift, fmtShort, saturdaysOfMonth } from '@/domain/dates';
 import { addAssignment, DomainError, removeAssignment, uid } from '@/domain/mutations';
 import {
   availableSaturdays, defaultRules, generateSemesterWithRules, semesterCommits, semesterDays, semesterIssues, semesterLabel, semesterMonths,
-  semesterTargets, setSemesterTime, upcomingSemesters, type SemesterReport, type SemesterRules, type YM,
+  dayCoverage, mandatorySkills, semesterTargets, setSemesterTime, upcomingSemesters, type SemesterReport, type SemesterRules, type YM,
 } from '@/domain/semester';
 import { hasErrors } from '@/domain/validate';
 import type { Snapshot } from '@/domain/types';
@@ -70,6 +70,10 @@ export function SemesterPage() {
     return (e?.admissionDate && date < e.admissionDate) || view.unavailability.some((u) => u.employeeId === id && date >= u.startDate && date <= u.endDate);
   };
 
+  const mand = mandatorySkills(view);
+  const mandIds = new Set(mand.map((r) => r.skillId));
+  const mainSkill = mand[0]?.skill;
+  const uncovered = days.filter((d) => d.members.length > 0 && dayCoverage(view, d).length > 0);
   const conflicts = days.flatMap((d) =>
     d.members
       .filter((m) => m.employeeId && unavailable(m.employeeId, d.date))
@@ -116,7 +120,9 @@ export function SemesterPage() {
         const emp = view.employees.find((e) => e.id === empId);
         const out = (removed[date] ?? []).filter((x) => x.employeeId !== empId);
         const heir = out.find((x) => !x.activityId || emp?.skillIds.includes(x.activityId)) ?? out[0];
-        const act = heir?.activityId && emp?.skillIds.includes(heir.activityId) ? heir.activityId : null;
+        let act = heir?.activityId && emp?.skillIds.includes(heir.activityId) ? heir.activityId : null;
+        // se o sábado está sem Clonagem (ou outra atividade obrigatória) e a pessoa é apta, ela entra nessa atividade
+        if (!act) act = dayCoverage(base, day).find((c) => emp?.skillIds.includes(c.skillId))?.skillId ?? null;
         setDraft(addAssignment(base, date, { employeeId: empId, activityId: act, reservedLabel: null, requiredSkillId: null }));
         setRemoved((r) => {
           const list = (r[date] ?? []).filter((x) => x.employeeId !== empId);
@@ -228,6 +234,13 @@ export function SemesterPage() {
         </div>
       </div>
 
+      {mainSkill && filled && (
+        <div className={cn('mb-3 rounded-xl px-4 py-2.5 text-sm font-semibold', uncovered.length ? 'border-2 border-red-300 bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800')}>
+          {uncovered.length
+            ? `${mainSkill.name} sem cobertura em: ${uncovered.map((d) => fmtShort(d.date)).join(', ')}. Coloque uma pessoa apta (bolinha "${mainSkill.name[0]}") nesses sábados.`
+            : `✓ ${mainSkill.name} coberta em todos os ${days.filter((d) => d.members.length).length} sábados do semestre.`}
+        </div>
+      )}
       {Object.keys(removed).length > 0 && (
         <div className="mb-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
           <b>Trocas pendentes:</b>{' '}
@@ -298,11 +311,16 @@ export function SemesterPage() {
               return (
                 <tr key={e.id} className={cn(vac && i > 0 && !isVacancy(people[i - 1].shortName) && 'border-t-2 border-slate-400')}>
                   <td className={cn('sticky left-0 z-10 max-w-[200px] truncate border-b bg-card px-2 py-1 text-[13px] font-semibold', vac && 'italic text-violet-700')} title={e.fullName}>
+                    {mand.filter((r) => e.skillIds.includes(r.skillId)).map((r) => (
+                      <span key={r.skillId} title={`Apto(a) a ${r.skill.name}`} className="mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-pink-600 align-[-2px] text-[10px] font-black text-white">{r.skill.name[0]}</span>
+                    ))}
                     {e.fullName}
                     {e.admissionDate && e.admissionDate > `${start.year}-${String(start.month).padStart(2, '0')}-01` && <span className="ml-1 text-[11px] font-normal text-muted-foreground">desde {fmtShort(e.admissionDate)}</span>}
                   </td>
                   {days.map((d) => {
-                    const on = d.members.some((m) => m.employeeId === e.id);
+                    const mem = d.members.find((m) => m.employeeId === e.id);
+                    const on = !!mem;
+                    const mandAct = mem?.activityId && mandIds.has(mem.activityId) ? mand.find((r) => r.skillId === mem.activityId)!.skill : null;
                     const na = unavailable(e.id, d.date);
                     const out = !on && (removed[d.date] ?? []).some((x) => x.employeeId === e.id);
                     return (
@@ -314,11 +332,11 @@ export function SemesterPage() {
                           className={cn(
                             'block h-6 w-full rounded transition-colors',
                             out ? 'border-2 border-dashed border-red-500 bg-red-100 text-[11px] font-black leading-none text-red-600 hover:bg-red-200' :
-                            on && na ? 'bg-red-500 ring-2 ring-red-300 hover:bg-red-600' : on ? (vac ? 'bg-violet-500 hover:bg-violet-600' : 'bg-emerald-600 hover:bg-emerald-700') : na ? 'cursor-not-allowed bg-slate-200' : 'hover:bg-emerald-100',
+                            on && na ? 'bg-red-500 ring-2 ring-red-300 hover:bg-red-600' : on ? (mandAct ? 'bg-pink-600 text-[11px] font-black text-white hover:bg-pink-700' : vac ? 'bg-violet-500 hover:bg-violet-600' : 'bg-emerald-600 hover:bg-emerald-700') : na ? 'cursor-not-allowed bg-slate-200' : 'hover:bg-emerald-100',
                           )}
                           aria-label={`${e.shortName} ${fmtShort(d.date)}`}
-                          title={out ? `Você tirou ${e.shortName} de ${fmtShort(d.date)}: coloque outra pessoa neste sábado (ou clique aqui para desfazer)` : on && na ? `${e.shortName} está indisponível em ${fmtShort(d.date)} (férias/afastamento) — clique para tirar` : undefined}
-                        >{out ? '×' : null}</button>
+                          title={mandAct && !(on && na) ? `${e.shortName} faz ${mandAct.name} em ${fmtShort(d.date)}` : out ? `Você tirou ${e.shortName} de ${fmtShort(d.date)}: coloque outra pessoa neste sábado (ou clique aqui para desfazer)` : on && na ? `${e.shortName} está indisponível em ${fmtShort(d.date)} (férias/afastamento) — clique para tirar` : undefined}
+                        >{out ? '×' : mandAct && !(on && na) ? mandAct.name[0] : null}</button>
                       </td>
                     );
                   })}
@@ -326,6 +344,21 @@ export function SemesterPage() {
                 </tr>
               );
             })}
+            {mainSkill && (
+              <tr className="border-t-2 border-pink-300">
+                <td className="sticky left-0 z-10 bg-card px-2 py-1 font-semibold text-pink-700">{mainSkill.name} coberta?</td>
+                {days.map((d) => {
+                  const miss = dayCoverage(view, d);
+                  const empty = d.members.length === 0;
+                  return (
+                    <td key={d.date} className="border-l text-center" title={empty ? '' : miss.length ? `Falta: ${miss.map((x) => `${x.name} (${x.have}/${x.need})`).join(', ')}` : 'Coberta'}>
+                      {empty ? '' : miss.length ? <span className="inline-block rounded bg-red-600 px-1 text-[11px] font-black text-white">✗</span> : <span className="text-[13px] font-black text-emerald-600">✓</span>}
+                    </td>
+                  );
+                })}
+                <td className="border-l" />
+              </tr>
+            )}
             <tr>
               <td className="sticky left-0 z-10 bg-card px-2 py-1 text-muted-foreground">Por sábado</td>
               {days.map((d) => {
@@ -339,7 +372,7 @@ export function SemesterPage() {
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Verde = vem no sábado · Roxo = vaga a contratar · Cinza = indisponível (treinamento, férias, ainda não admitido) · Vermelho = escalado durante férias (corrigir) · Cor do dia = período (azul manhã, laranja tarde, roxo noite) · Contorno vermelho = data extra.
+        {mainSkill && <>Rosa com "{mainSkill.name[0]}" = faz {mainSkill.name} · bolinha "{mainSkill.name[0]}" no nome = apto(a) a {mainSkill.name} · </>}Verde = vem no sábado · Roxo = vaga a contratar · Cinza = indisponível (treinamento, férias, ainda não admitido) · Vermelho = escalado durante férias (corrigir) · Cor do dia = período (azul manhã, laranja tarde, roxo noite) · Contorno vermelho = data extra.
         {can.edit && ' Clique numa célula para incluir ou tirar alguém; o total fica laranja quando foge da sugestão.'}
       </p>
 

@@ -90,3 +90,13 @@ describe('horário do semestre', () => {
     expect(semesterDays(saved, start).every((x) => x.startTime === '14:00')).toBe(true);
   });
 });
+
+describe('Clonagem no semestre', () => {
+  it('todo sábado gerado tem a atividade obrigatória coberta', async () => {
+    const { dayCoverage, mandatorySkills } = await import('../src/domain/semester');
+    const s = withVacancies();
+    expect(mandatorySkills(s).length).toBeGreaterThan(0);
+    const d = generateSemester(s, { year: 2027, month: 1 }, 4);
+    for (const day of semesterDays(d, { year: 2027, month: 1 })) expect(dayCoverage(d, day), day.date).toEqual([]);
+  });
+});
