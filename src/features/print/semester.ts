@@ -22,7 +22,10 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
   const people = s.employees
     .filter((e) => e.status === 'active' || days.some((d) => d.members.some((x) => x.employeeId === e.id)))
     .sort((a, b) => Number(isVacancy(a.shortName)) - Number(isVacancy(b.shortName)) || a.fullName.localeCompare(b.fullName));
-  const model = { org: 'ESCALA SEMESTRAL — SÁBADOS', monthText: label, shift: '' } as unknown as DocModel;
+  const regular = days.filter((d) => d.kind !== 'extra');
+  const shifts = Array.from(new Set(regular.map((d) => fmtShift(d.startTime, d.endTime))));
+  const common = shifts.length === 1 ? shifts[0] : '';
+  const model = { org: 'ESCALA SEMESTRAL — SÁBADOS', monthText: label, shift: common } as unknown as DocModel;
   const unavailable = (id: string, date: string) => {
     const e = s.employees.find((x) => x.id === id);
     return (e?.admissionDate && date < e.admissionDate) || s.unavailability.some((u) => u.employeeId === id && date >= u.startDate && date <= u.endDate);
@@ -30,7 +33,8 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
 
   // ---------- Folha 1: grade ----------
   header(doc, W, m, 'Cultivo Dona Zezé Conde', model, 22);
-  let y = m + 27;
+  let y = m + 25;
+  y = timeBanner(y) + 2;
   const nameW = 58, totW = 0; // sem coluna de total no PDF (fica só na tela)
   const colW = (W - 2 * m - nameW - totW) / days.length;
   const monthH = 6.5, dayH = 7.5;
@@ -125,7 +129,7 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
   // ---------- Folha 2: minhas datas ----------
   doc.addPage('a4', 'landscape');
   header(doc, W, m, 'Cultivo Dona Zezé Conde', { ...model, org: 'MINHAS DATAS — ESCALA SEMESTRAL' } as DocModel, 22);
-  y = m + 28;
+  y = timeBanner(m + 25) + 2;
   const months = semesterMonths(start.year, start.month);
   const nW = 64, tW = 0;
   const mW = (W - 2 * m - nW - tW) / 6;
@@ -176,7 +180,32 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
   const times = Array.from(new Set(days.map((d) => fmtShift(d.startTime, d.endTime))));
-  doc.text(`Dia do mês em cada etiqueta; cor = período (azul manhã, laranja tarde, roxo noite). Horários: ${times.join(' · ')}. Trocas só com aviso ao responsável.`, m, H - m - 4);
+  doc.text(`Dia do mês em cada etiqueta; cor = período (azul manhã, laranja tarde, roxo noite). Horário: ${times.join(' · ')}. Trocas só com aviso ao responsável.`, m, H - m - 4);
   void fmtShort;
   return doc;
+
+  /** Faixa com o horário dos sábados, bem visível. */
+  function timeBanner(top: number) {
+    const h = 9;
+    const items = common
+      ? [{ text: `SÁBADOS DAS ${common.toUpperCase()}`, start: regular[0]?.startTime ?? '06:00' }]
+      : Array.from(new Map(regular.map((d) => [fmtShift(d.startTime, d.endTime), d.startTime])).entries()).map(([t, st]) => ({ text: t.toUpperCase(), start: st }));
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(common ? 'HORÁRIO' : 'HORÁRIOS (cor do dia)', m, top + h / 2, { baseline: 'middle' });
+    let x = m + doc.getTextWidth(common ? 'HORÁRIO' : 'HORÁRIOS (cor do dia)') + 3;
+    for (const it of items) {
+      const per = periodOf(it.start);
+      const t = `${per}  ·  ${it.text}`;
+      doc.setFontSize(13);
+      const w = doc.getTextWidth(t) + 10;
+      doc.setFillColor(...hex(PERIOD_COLOR[per]));
+      doc.roundedRect(x, top, w, h, h / 2, h / 2, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.text(t, x + w / 2, top + h / 2, { align: 'center', baseline: 'middle' });
+      x += w + 3;
+    }
+    return top + h;
+  }
 }

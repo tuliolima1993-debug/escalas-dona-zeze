@@ -5,7 +5,7 @@
  */
 import { monthStart, saturdaysOfMonth } from './dates';
 import { buildGenerateInput, resultToCommit } from './generate-input';
-import { commitMonth, type CommitPayload } from './mutations';
+import { commitMonth, updateWorkDay, type CommitPayload } from './mutations';
 import { generateSchedule } from './scheduler';
 import { dayViewsFor, lastWorkedBefore, pastParticipations } from './stats';
 import { validateMonth, type Issue } from './validate';
@@ -53,6 +53,9 @@ export interface SemesterRules {
   avoidConsecutive: boolean;
   /** Semanas mínimas entre dois sábados da mesma pessoa (0 = sem regra). */
   minGapWeeks: number;
+  /** Horário dos sábados gerados (datas extras mantêm o próprio horário). */
+  startTime: string;
+  endTime: string;
 }
 
 export const defaultRules = (s: Snapshot, perDay = s.settings.idealPerDay): SemesterRules => ({
@@ -63,6 +66,8 @@ export const defaultRules = (s: Snapshot, perDay = s.settings.idealPerDay): Seme
   maxPerMonth: s.settings.maxPerMonth,
   avoidConsecutive: s.settings.avoidConsecutive,
   minGapWeeks: s.settings.minGapWeeks ?? 0,
+  startTime: s.settings.startTime,
+  endTime: s.settings.endTime,
 });
 
 export interface SemesterReport {
@@ -110,6 +115,7 @@ export function generateSemesterWithRules(s: Snapshot, start: YM, rules: Semeste
         : undefined;
       const input = buildGenerateInput(sim, ym.year, ym.month, {
         idealPerDay: ideal, maxPerMonth: cap, quotas, avoidConsecutive: rules.avoidConsecutive, minGapWeeks: rules.minGapWeeks,
+        startTime: rules.startTime || sim.settings.startTime, endTime: rules.endTime || sim.settings.endTime,
       });
       input.history = [
         ...pastParticipations(sim, monthStart(ym.year, ym.month), 0).filter((p) => p.date >= semStart),
@@ -274,4 +280,14 @@ export function semesterCommits(draft: Snapshot, start: YM): CommitPayload[] {
           members: d.members.map((m) => ({ employeeId: m.employeeId, activityId: m.activityId, reservedLabel: m.reservedLabel, requiredSkillId: m.requiredSkillId })),
         })),
     }));
+}
+
+/** Muda o horário de todos os sábados do semestre (exceto bloqueados, meses encerrados e datas extras), sem mexer nas pessoas. */
+export function setSemesterTime(prev: Snapshot, start: YM, startTime: string, endTime: string): Snapshot {
+  let s = prev;
+  for (const d of semesterDays(prev, start)) {
+    if (d.kind === 'extra' || d.locked || isClosed(prev, d.ym)) continue;
+    s = updateWorkDay(s, d.date, { startTime, endTime });
+  }
+  return s;
 }

@@ -38,7 +38,9 @@ describe('PDF do semestre', () => {
     const { renderSemesterPdf } = await import('../src/features/print/semester');
     const { mkdirSync, writeFileSync } = await import('node:fs');
     const s = withVacancies();
-    const d = generateSemester(s, { year: 2027, month: 1 }, 4);
+    const { generateSemesterWithRules, defaultRules } = await import('../src/domain/semester');
+    const d = generateSemesterWithRules(s, { year: 2027, month: 1 }, { ...defaultRules(s, 4), startTime: '14:00', endTime: '16:00' }).draft;
+    expect(semesterDays(d, { year: 2027, month: 1 }).every((x) => x.startTime === '14:00' && x.endTime === '16:00')).toBe(true);
     const doc = renderSemesterPdf(d, { year: 2027, month: 1 });
     expect(doc.getNumberOfPages()).toBe(2);
     mkdirSync('test-output', { recursive: true });
@@ -72,5 +74,19 @@ describe('regras do semestre', () => {
     expect(inMarch(r.draft)).toBe(0);
     const r2 = generateSemesterWithRules(s, start, { ...defaultRules(s, 4), considerUnavailability: false });
     expect(r2.draft.unavailability.length).toBe(s.unavailability.length);
+  });
+});
+
+describe('horário do semestre', () => {
+  it('muda o horário de todos os sábados sem mexer nas pessoas', async () => {
+    const { setSemesterTime } = await import('../src/domain/semester');
+    const start = { year: 2027, month: 1 };
+    const d = generateSemester(seedSnapshot(), start, 4);
+    const t = setSemesterTime(d, start, '14:00', '16:00');
+    expect(semesterDays(t, start).every((x) => x.startTime === '14:00' && x.endTime === '16:00')).toBe(true);
+    expect(semesterDays(t, start).map((x) => x.members.map((m) => m.employeeId).join())).toEqual(semesterDays(d, start).map((x) => x.members.map((m) => m.employeeId).join()));
+    let saved = seedSnapshot();
+    for (const p of semesterCommits(t, start)) saved = commitMonth(saved, p);
+    expect(semesterDays(saved, start).every((x) => x.startTime === '14:00')).toBe(true);
   });
 });

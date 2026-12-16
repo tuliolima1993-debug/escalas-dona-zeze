@@ -7,7 +7,7 @@ import { fmtShift, fmtShort, saturdaysOfMonth } from '@/domain/dates';
 import { addAssignment, DomainError, removeAssignment, uid } from '@/domain/mutations';
 import {
   availableSaturdays, defaultRules, generateSemesterWithRules, semesterCommits, semesterDays, semesterIssues, semesterLabel, semesterMonths,
-  semesterTargets, upcomingSemesters, type SemesterReport, type SemesterRules, type YM,
+  semesterTargets, setSemesterTime, upcomingSemesters, type SemesterReport, type SemesterRules, type YM,
 } from '@/domain/semester';
 import { hasErrors } from '@/domain/validate';
 import type { Snapshot } from '@/domain/types';
@@ -132,6 +132,23 @@ export function SemesterPage() {
     }
   }
 
+  const regular = days.filter((d) => d.kind !== 'extra');
+  const times = Array.from(new Set(regular.map((d) => `${d.startTime}|${d.endTime}`)));
+  const common = times.length === 1 ? { startTime: times[0].split('|')[0], endTime: times[0].split('|')[1] } : undefined;
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [tStart, setTStart] = useState('14:00');
+  const [tEnd, setTEnd] = useState('16:00');
+  function applyTime() {
+    if (!tStart || !tEnd || tEnd <= tStart) return toast.error('O fim deve ser depois do início.');
+    try {
+      setDraft(setSemesterTime(draft ?? toDraft(s, start), start, tStart, tEnd));
+      setTimeOpen(false);
+      toast.success(`Horário ${fmtShift(tStart, tEnd)} aplicado a todos os sábados do semestre. Clique em "Salvar semestre".`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível alterar o horário.');
+    }
+  }
+
   const shortDays = days.filter((d) => d.kind !== 'extra' && !d.locked && d.members.filter((m) => m.employeeId).length < Math.min(d.idealSize ?? perDay, s.settings.maxPerDay));
 
   async function save(force = false) {
@@ -191,6 +208,19 @@ export function SemesterPage() {
           </Select>
         </Field>
         <div className="rounded-xl border px-3 py-2 text-sm"><span className="text-muted-foreground">Pessoas por sábado: </span><b>{perDay}</b></div>
+        <button
+          type="button"
+          disabled={!can.edit}
+          onClick={() => { if (common) { setTStart(common.startTime); setTEnd(common.endTime); } setTimeOpen(true); }}
+          className="rounded-xl border px-3 py-2 text-left text-sm hover:bg-muted"
+          title="Mudar o horário de todos os sábados do semestre"
+        >
+          <span className="text-muted-foreground">Horário dos sábados: </span>
+          <b className="rounded px-1.5 py-0.5 text-white" style={{ background: PERIOD_COLOR[periodOf(common?.startTime ?? regular[0]?.startTime ?? '06:00')] }}>
+            {common ? fmtShift(common.startTime, common.endTime) : 'varia por data'}
+          </b>
+          {can.edit && <span className="ml-1 text-xs text-muted-foreground">(alterar)</span>}
+        </button>
         <div className="grid flex-1 grid-cols-3 gap-3 min-w-[420px]">
           <Kpi label="Sábados no semestre" value={String(sats)} />
           <Kpi label="Sugestão por pessoa" value={`${Math.floor(avg)} a ${Math.ceil(maxT)}`} />
@@ -333,7 +363,23 @@ export function SemesterPage() {
       </div>
 
       <VacancyDialog open={vacOpen} onOpenChange={setVacOpen} start={start} />
-      {rulesOpen && <RulesDialog onClose={() => setRulesOpen(false)} onGenerate={generate} start={start} />}
+      {rulesOpen && <RulesDialog onClose={() => setRulesOpen(false)} onGenerate={generate} start={start} currentTime={common} />}
+      <Dialog open={timeOpen} onOpenChange={setTimeOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Horário dos sábados do semestre</DialogTitle>
+            <DialogDescription>Aplica a todos os sábados de {semesterLabel(start.year, start.month)}, sem mudar as pessoas. Datas extras, sábados bloqueados e meses encerrados ficam como estão. Para um sábado específico, use a tela Escalas.</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="grid grid-cols-2 gap-4">
+            <Field label="Início"><Input type="time" value={tStart} onChange={(e) => setTStart(e.target.value)} /></Field>
+            <Field label="Fim"><Input type="time" value={tEnd} onChange={(e) => setTEnd(e.target.value)} /></Field>
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setTimeOpen(false)}>Cancelar</Button>
+            <Button onClick={applyTime}>Aplicar horário</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={confirmShort} onOpenChange={setConfirmShort}>
         <DialogContent>
           <DialogHeader>
@@ -420,12 +466,12 @@ function VacancyDialog({ open, onOpenChange, start }: { open: boolean; onOpenCha
 const RULES_KEY = 'dzc-semestre-regras';
 
 /** Janela de regras antes de gerar o semestre. */
-function RulesDialog({ onClose, onGenerate, start }: { onClose: () => void; onGenerate: (r: SemesterRules) => void; start: YM }) {
+function RulesDialog({ onClose, onGenerate, start, currentTime }: { onClose: () => void; onGenerate: (r: SemesterRules) => void; start: YM; currentTime?: { startTime: string; endTime: string } }) {
   const { s } = useSnapshot();
   const [r, setR] = useState<SemesterRules>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(RULES_KEY) || 'null');
-      return saved ? { ...defaultRules(s), ...saved } : defaultRules(s);
+      return saved ? { ...defaultRules(s), ...saved } : { ...defaultRules(s), ...(currentTime ?? {}) };
     } catch { return defaultRules(s); }
   });
   const set = <K extends keyof SemesterRules>(k: K, v: SemesterRules[K]) => setR((x) => ({ ...x, [k]: v }));
@@ -437,7 +483,7 @@ function RulesDialog({ onClose, onGenerate, start }: { onClose: () => void; onGe
   const seme = `${last.year}-${String(last.month).padStart(2, '0')}-31`;
   const unav = s.unavailability.filter((u) => u.endDate >= sems && u.startDate <= seme);
   const nameOf = (id: string) => s.employees.find((e) => e.id === id)?.shortName ?? '';
-  const err = r.minPerPerson != null && r.maxPerPerson != null && r.minPerPerson > r.maxPerPerson ? 'O mínimo não pode ser maior que o máximo.' : null;
+  const err = r.minPerPerson != null && r.maxPerPerson != null && r.minPerPerson > r.maxPerPerson ? 'O mínimo não pode ser maior que o máximo.' : !r.startTime || !r.endTime || r.endTime <= r.startTime ? 'Confira o horário dos sábados.' : null;
   const num = (v: string) => (v === '' ? null : Math.max(0, Math.min(26, Number(v))));
 
   function go() {
@@ -476,6 +522,12 @@ function RulesDialog({ onClose, onGenerate, start }: { onClose: () => void; onGe
                 <option value={0}>sem preferência</option>
                 {[2, 3, 4].map((n) => <option key={n} value={n}>a cada {n} semanas ou mais</option>)}
               </Select>
+            </Field>
+            <Field label="Horário dos sábados — início">
+              <Input type="time" value={r.startTime} onChange={(e) => set('startTime', e.target.value)} />
+            </Field>
+            <Field label="Horário dos sábados — fim" error={r.endTime <= r.startTime ? 'O fim deve ser depois do início.' : undefined}>
+              <Input type="time" value={r.endTime} onChange={(e) => set('endTime', e.target.value)} />
             </Field>
             <div className="flex flex-col justify-center gap-2 pt-4 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={r.avoidConsecutive} onChange={(e) => set('avoidConsecutive', e.target.checked)} />Não repetir em sábados seguidos</label>
