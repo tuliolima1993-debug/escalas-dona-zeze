@@ -113,10 +113,11 @@ export function header(doc: jsPDF, W: number, m: number, title: string, model: D
   fitText(doc, title, textMax, 16, 9);
   doc.text(title, tx + 1, m + h * 0.7, { baseline: 'middle' });
   doc.setFontSize(16);
-  doc.text(model.monthText, W - m - 6, m + h * 0.38, { baseline: 'middle', align: 'right' });
+  doc.text(model.monthText, W - m - 6, m + h * (model.shift === null ? 0.5 : 0.38), { baseline: 'middle', align: 'right' });
   doc.setFontSize(10);
   doc.setTextColor(167, 243, 208);
-  doc.text(headerShiftText(model.shift), W - m - 6, m + h * 0.75, { baseline: 'middle', align: 'right' });
+  // shift === null: cabeçalho sem horário
+  if (model.shift !== null) doc.text(headerShiftText(model.shift), W - m - 6, m + h * 0.75, { baseline: 'middle', align: 'right' });
 }
 
 /** Lista de presença dos sábados — A4 paisagem, uma página. */
