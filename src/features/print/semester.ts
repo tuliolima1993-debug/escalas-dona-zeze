@@ -31,7 +31,7 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
   // ---------- Folha 1: grade ----------
   header(doc, W, m, 'Cultivo Dona Zezé Conde', model, 22);
   let y = m + 27;
-  const nameW = 58, totW = 12;
+  const nameW = 58, totW = 0; // sem coluna de total no PDF (fica só na tela)
   const colW = (W - 2 * m - nameW - totW) / days.length;
   const monthH = 6.5, dayH = 7.5;
   const legendH = 8;
@@ -70,10 +70,6 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
     doc.setTextColor(255, 255, 255);
     doc.text(d.date.slice(8), x0 + (k + 0.5) * colW, y + (dayH - 1) / 2, { align: 'center', baseline: 'middle' });
   });
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text('TOTAL', W - m - totW / 2, y + dayH / 2, { align: 'center', baseline: 'middle' });
   y += dayH;
 
   people.forEach((e, r) => {
@@ -97,17 +93,13 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
         doc.rect(cx + 0.8, ry + 0.9, colW - 1.6, rowH - 1.8, 'F');
       }
     });
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(Math.min(11, rowH * 1.45));
-    doc.setTextColor(15, 23, 42);
-    doc.text(String(n), W - m - totW / 2, ry + rowH / 2, { align: 'center', baseline: 'middle' });
+    void n;
   });
   const gy = y + people.length * rowH;
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.2);
   for (let r = 0; r <= people.length; r++) doc.line(m, y + r * rowH, W - m, y + r * rowH);
   for (let k = 0; k <= days.length; k++) doc.line(x0 + k * colW, y, x0 + k * colW, gy);
-  doc.line(W - m - totW, y, W - m - totW, gy);
   // divisões entre meses mais fortes
   doc.setDrawColor(100, 116, 139);
   doc.setLineWidth(0.5);
@@ -135,7 +127,7 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
   header(doc, W, m, 'Cultivo Dona Zezé Conde', { ...model, org: 'MINHAS DATAS — ESCALA SEMESTRAL' } as DocModel, 22);
   y = m + 28;
   const months = semesterMonths(start.year, start.month);
-  const nW = 64, tW = 14;
+  const nW = 64, tW = 0;
   const mW = (W - 2 * m - nW - tW) / 6;
   doc.setFillColor(...GREEN);
   doc.rect(m, y, W - 2 * m, 8, 'F');
@@ -144,7 +136,6 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
   doc.setTextColor(255, 255, 255);
   doc.text('NOME', m + 2, y + 4, { baseline: 'middle' });
   months.forEach((mo, k) => doc.text(`${MONTHS[mo.month - 1]}/${String(mo.year).slice(2)}`, m + nW + (k + 0.5) * mW, y + 4, { align: 'center', baseline: 'middle' }));
-  doc.text('TOTAL', W - m - tW / 2, y + 4, { align: 'center', baseline: 'middle' });
   y += 8;
   const rh = Math.min(10.5, (H - m - 14 - y) / Math.max(people.length, 1));
   const namePt2 = uniform(nW - 3, Math.min(12, rh * 1.3));
@@ -174,17 +165,13 @@ export function renderSemesterPdf(s: Snapshot, start: YM) {
         cx += w + 1.2;
       }
     });
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(Math.min(12, rh * 1.3));
-    doc.setTextColor(15, 23, 42);
-    doc.text(String(total), W - m - tW / 2, ry + rh / 2, { align: 'center', baseline: 'middle' });
+    void total;
   });
   const by = y + people.length * rh;
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.2);
   for (let r = 0; r <= people.length; r++) doc.line(m, y + r * rh, W - m, y + r * rh);
   for (let k = 0; k <= 6; k++) doc.line(m + nW + k * mW, y - 8, m + nW + k * mW, by);
-  doc.line(W - m - tW, y - 8, W - m - tW, by);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
