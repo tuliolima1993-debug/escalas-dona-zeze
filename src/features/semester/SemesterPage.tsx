@@ -65,6 +65,23 @@ export function SemesterPage() {
     return (e?.admissionDate && date < e.admissionDate) || view.unavailability.some((u) => u.employeeId === id && date >= u.startDate && date <= u.endDate);
   };
 
+  const conflicts = days.flatMap((d) =>
+    d.members
+      .filter((m) => m.employeeId && unavailable(m.employeeId, d.date))
+      .map((m) => ({ date: d.date, key: m.key, locked: d.locked, name: view.employees.find((e) => e.id === m.employeeId)?.shortName ?? '' })),
+  );
+
+  function fixConflicts() {
+    let base = draft ?? toDraft(s, start);
+    const locked = conflicts.filter((c) => c.locked);
+    for (const c of conflicts.filter((x) => !x.locked)) {
+      try { base = removeAssignment(base, c.key); } catch { /* mês encerrado: fica como está */ }
+    }
+    setDraft(base);
+    toast.success('Retirado(s) dos sábados em que está indisponível. Gere uma nova sugestão ou complete clicando, e salve.');
+    if (locked.length) toast.warning(`Sábado(s) bloqueado(s) não foram alterados: ${locked.map((c) => `${c.name} em ${fmtShort(c.date)}`).join(', ')}. Desbloqueie em Escalas para mudar.`, { duration: 12000 });
+  }
+
   function generate() {
     try {
       setDraft(generateSemester(toDraft(s, start), start, perDay));
@@ -152,6 +169,13 @@ export function SemesterPage() {
         </div>
       </div>
 
+      {conflicts.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <span className="font-semibold">Escalado(a) durante férias/afastamento:</span>
+          <span className="flex-1">{conflicts.map((c) => `${c.name} em ${fmtShort(c.date)}`).join(' · ')}</span>
+          {can.edit && <Button size="sm" variant="outline" onClick={fixConflicts}>Tirar desses sábados</Button>}
+        </div>
+      )}
       {closedMonths.length > 0 && (
         <p className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"><Info className="h-4 w-4" />Meses encerrados não são alterados: {closedMonths.map((m) => MONTHS[m.month - 1]).join(', ')}.</p>
       )}
@@ -213,9 +237,10 @@ export function SemesterPage() {
                           onClick={() => toggle(e.id, d.date)}
                           className={cn(
                             'block h-6 w-full rounded transition-colors',
-                            on ? (vac ? 'bg-violet-500 hover:bg-violet-600' : 'bg-emerald-600 hover:bg-emerald-700') : na ? 'cursor-not-allowed bg-slate-200' : 'hover:bg-emerald-100',
+                            on && na ? 'bg-red-500 ring-2 ring-red-300 hover:bg-red-600' : on ? (vac ? 'bg-violet-500 hover:bg-violet-600' : 'bg-emerald-600 hover:bg-emerald-700') : na ? 'cursor-not-allowed bg-slate-200' : 'hover:bg-emerald-100',
                           )}
                           aria-label={`${e.shortName} ${fmtShort(d.date)}`}
+                          title={on && na ? `${e.shortName} está indisponível em ${fmtShort(d.date)} (férias/afastamento) — clique para tirar` : undefined}
                         />
                       </td>
                     );
@@ -237,7 +262,7 @@ export function SemesterPage() {
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Verde = vem no sábado · Roxo = vaga a contratar · Cinza = indisponível (treinamento, férias, ainda não admitido) · Cor do dia = período (azul manhã, laranja tarde, roxo noite) · Contorno vermelho = data extra.
+        Verde = vem no sábado · Roxo = vaga a contratar · Cinza = indisponível (treinamento, férias, ainda não admitido) · Vermelho = escalado durante férias (corrigir) · Cor do dia = período (azul manhã, laranja tarde, roxo noite) · Contorno vermelho = data extra.
         {can.edit && ' Clique numa célula para incluir ou tirar alguém; o total fica laranja quando foge da sugestão.'}
       </p>
 

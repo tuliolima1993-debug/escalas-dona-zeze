@@ -45,3 +45,15 @@ describe('PDF do semestre', () => {
     writeFileSync('test-output/semestre.pdf', Buffer.from(doc.output('arraybuffer')));
   });
 });
+
+describe('férias registradas depois da escala salva', () => {
+  it('ao gerar de novo, a pessoa sai dos sábados das férias', () => {
+    const start = { year: 2027, month: 1 };
+    let s = generateSemester(seedSnapshot(), start, 4);
+    const t = s.employees.find((e) => e.shortName.startsWith('Tatiana'))!;
+    const inMarch = (x: typeof s) => semesterDays(x, start).filter((d) => d.date.startsWith('2027-03') && d.members.some((m) => m.employeeId === t.id)).length;
+    expect(inMarch(s)).toBeGreaterThan(0);
+    s = { ...s, unavailability: [...s.unavailability, { id: 'f', employeeId: t.id, startDate: '2027-03-01', endDate: '2027-03-31', reason: 'Férias' }] };
+    expect(inMarch(generateSemester(s, start, 4))).toBe(0);
+  });
+});

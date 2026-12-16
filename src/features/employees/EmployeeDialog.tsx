@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { CalendarPlus, Lock, Trash2, UserX } from 'lucide-react';
@@ -157,8 +158,21 @@ function AvailabilityEditor({ employeeId }: { employeeId: string }) {
   const valid = mode === 'saturday' ? !!start : !!start && !!end && end >= start;
 
   const add = async () => {
-    const ok = await run((r) => r.addUnavailability({ employeeId, startDate: start, endDate: mode === 'saturday' ? start : end, reason: reason.trim() || null }), 'Indisponibilidade registrada.');
-    if (ok) { setStart(''); setEnd(''); setReason(''); }
+    const endDate = mode === 'saturday' ? start : end;
+    const ok = await run((r) => r.addUnavailability({ employeeId, startDate: start, endDate, reason: reason.trim() || null }), 'Indisponibilidade registrada.');
+    if (ok) {
+      // avisa se a pessoa já estava escalada dentro do período (a escala salva não muda sozinha)
+      const wds = new Map(s.workDays.map((w) => [w.id, w]));
+      const clash = s.assignments
+        .filter((a) => a.status === 'active' && a.employeeId === employeeId)
+        .map((a) => wds.get(a.workDayId))
+        .filter((w): w is NonNullable<typeof w> => !!w && w.date >= start && w.date <= endDate)
+        .map((w) => fmtFull(w.date))
+        .sort();
+      if (clash.length)
+        toast.warning(`Atenção: a pessoa ainda está escalada em ${clash.join(', ')}. Gere a escala de novo (Semestre ou Escalas) ou use "Substituir" nesses sábados.`, { duration: 12000 });
+      setStart(''); setEnd(''); setReason('');
+    }
   };
 
   return (
