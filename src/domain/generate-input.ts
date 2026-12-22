@@ -1,3 +1,4 @@
+import { birthdayUnavailability } from './birthdays';
 import { monthStart } from './dates';
 import type { CommitPayload } from './mutations';
 import { generateSchedule, type GenerateInput, type GenerateOptions, type GenerateResult } from './scheduler';
@@ -32,7 +33,8 @@ export function buildGenerateInput(
     employees: s.employees,
     skills: s.skills.filter((k) => k.active),
     sectors: s.sectors,
-    unavailability: s.unavailability,
+    // aniversário no sábado (ou na sexta) = folga nesse sábado
+    unavailability: [...s.unavailability, ...birthdayUnavailability(s, monthStart(year, month), `${year}-${String(month).padStart(2, '0')}-31`)],
     existingDays: dayViewsFor(s, year, month)
       .filter((d) => d.workDay)
       .map((d) => ({

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarRange, FileDown, Info, Save, Sparkles, UserPlus, X } from 'lucide-react';
+import { Cake, CalendarRange, FileDown, Info, Save, Sparkles, UserPlus, X } from 'lucide-react';
+import { birthdayMarks, parseBirthdayList } from '@/domain/birthdays';
 import { toast } from 'sonner';
 import { useSnapshot } from '@/data/DataProvider';
 import { fmtShift, fmtShort, saturdaysOfMonth } from '@/domain/dates';
@@ -65,10 +66,14 @@ export function SemesterPage() {
   const closedMonths = semesterMonths(start.year, start.month).filter((m) => s.schedules.find((x) => x.year === m.year && x.month === m.month)?.status === 'closed');
 
   const countOf = (id: string) => days.reduce((n, d) => n + (d.kind !== 'extra' && d.members.some((m) => m.employeeId === id) ? 1 : 0), 0);
+  // aniversários: só na tela (nunca no papel)
+  const marks = useMemo(() => (days.length ? birthdayMarks(view, days[0].date, days[days.length - 1].date) : []), [view, days]);
+  const markOf = (id: string, date: string) => marks.find((m) => m.employeeId === id && m.saturday === date);
   const unavailable = (id: string, date: string) => {
     const e = view.employees.find((x) => x.id === id);
-    return (e?.admissionDate && date < e.admissionDate) || view.unavailability.some((u) => u.employeeId === id && date >= u.startDate && date <= u.endDate);
+    return (e?.admissionDate && date < e.admissionDate) || !!markOf(id, date)?.blocks || view.unavailability.some((u) => u.employeeId === id && date >= u.startDate && date <= u.endDate);
   };
+  const [bdOpen, setBdOpen] = useState(false);
 
   const mand = mandatorySkills(view);
   const mandIds = new Set(mand.map((r) => r.skillId));
@@ -199,6 +204,7 @@ export function SemesterPage() {
         actions={
           <>
             <Button variant="outline" onClick={pdf} disabled={!filled}><FileDown className="h-4 w-4" />PDF do semestre</Button>
+            {can.edit && <Button variant="outline" onClick={() => setBdOpen(true)}><Cake className="h-4 w-4" />Aniversários</Button>}
             {can.edit && <Button variant="outline" onClick={() => setVacOpen(true)}><UserPlus className="h-4 w-4" />Vagas a contratar</Button>}
             {can.edit && <Button variant={draft ? 'outline' : 'default'} onClick={() => setRulesOpen(true)}><Sparkles className="h-4 w-4" />{filled ? 'Gerar nova sugestão' : 'Gerar sugestão'}</Button>}
             {draft && <Button variant="ghost" onClick={() => { setDraft(null); setRemoved({}); setReport(null); }}><X className="h-4 w-4" />Descartar</Button>}
@@ -323,8 +329,11 @@ export function SemesterPage() {
                     const mandAct = mem?.activityId && mandIds.has(mem.activityId) ? mand.find((r) => r.skillId === mem.activityId)!.skill : null;
                     const na = unavailable(e.id, d.date);
                     const out = !on && (removed[d.date] ?? []).some((x) => x.employeeId === e.id);
+                    const bd = markOf(e.id, d.date);
+                    const bdText = bd ? `Aniversário de ${e.shortName}: ${bd.weekday} ${fmtShort(bd.birthday)}${bd.blocks ? ' — não vem neste sábado' : ''}` : '';
                     return (
-                      <td key={d.date} className="border-b border-l p-0.5">
+                      <td key={d.date} className="relative border-b border-l p-0.5">
+                        {bd && !bd.blocks && <Cake className="pointer-events-none absolute right-0.5 top-0.5 z-[1] h-3 w-3 text-red-600" aria-label={bdText} />}
                         <button
                           type="button"
                           disabled={!can.edit || d.locked || (na && !on)}
@@ -332,11 +341,11 @@ export function SemesterPage() {
                           className={cn(
                             'block h-6 w-full rounded transition-colors',
                             out ? 'border-2 border-dashed border-red-500 bg-red-100 text-[11px] font-black leading-none text-red-600 hover:bg-red-200' :
-                            on && na ? 'bg-red-500 ring-2 ring-red-300 hover:bg-red-600' : on ? (mandAct ? 'bg-pink-600 text-[11px] font-black text-white hover:bg-pink-700' : vac ? 'bg-violet-500 hover:bg-violet-600' : 'bg-emerald-600 hover:bg-emerald-700') : na ? 'cursor-not-allowed bg-slate-200' : 'hover:bg-emerald-100',
+                            on && na ? 'bg-red-500 ring-2 ring-red-300 hover:bg-red-600' : on ? (mandAct ? 'bg-pink-600 text-[11px] font-black text-white hover:bg-pink-700' : vac ? 'bg-violet-500 hover:bg-violet-600' : 'bg-emerald-600 hover:bg-emerald-700') : bd?.blocks ? 'flex cursor-not-allowed items-center justify-center border-2 border-red-500 bg-red-100' : na ? 'cursor-not-allowed bg-slate-200' : 'hover:bg-emerald-100',
                           )}
                           aria-label={`${e.shortName} ${fmtShort(d.date)}`}
-                          title={mandAct && !(on && na) ? `${e.shortName} faz ${mandAct.name} em ${fmtShort(d.date)}` : out ? `Você tirou ${e.shortName} de ${fmtShort(d.date)}: coloque outra pessoa neste sábado (ou clique aqui para desfazer)` : on && na ? `${e.shortName} está indisponível em ${fmtShort(d.date)} (férias/afastamento) — clique para tirar` : undefined}
-                        >{out ? '×' : mandAct && !(on && na) ? mandAct.name[0] : null}</button>
+                          title={bd && (bd.blocks || !on) ? bdText : mandAct && !(on && na) ? `${e.shortName} faz ${mandAct.name} em ${fmtShort(d.date)}` : out ? `Você tirou ${e.shortName} de ${fmtShort(d.date)}: coloque outra pessoa neste sábado (ou clique aqui para desfazer)` : on && na ? `${e.shortName} está indisponível em ${fmtShort(d.date)} (${bd?.blocks ? 'aniversário' : 'férias/afastamento'}) — clique para tirar` : undefined}
+                        >{out ? '×' : mandAct && !(on && na) ? mandAct.name[0] : bd?.blocks && !on ? <Cake className="h-3.5 w-3.5 text-red-600" /> : null}</button>
                       </td>
                     );
                   })}
@@ -372,7 +381,7 @@ export function SemesterPage() {
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        {mainSkill && <>Rosa com "{mainSkill.name[0]}" = faz {mainSkill.name} · bolinha "{mainSkill.name[0]}" no nome = apto(a) a {mainSkill.name} · </>}Verde = vem no sábado · Roxo = vaga a contratar · Cinza = indisponível (treinamento, férias, ainda não admitido) · Vermelho = escalado durante férias (corrigir) · Cor do dia = período (azul manhã, laranja tarde, roxo noite) · Contorno vermelho = data extra.
+        {mainSkill && <>Rosa com "{mainSkill.name[0]}" = faz {mainSkill.name} · bolinha "{mainSkill.name[0]}" no nome = apto(a) a {mainSkill.name} · </>}Verde = vem no sábado · Roxo = vaga a contratar · Cinza = indisponível (treinamento, férias, ainda não admitido) · Vermelho = escalado durante férias/aniversário (corrigir) · Bolo vermelho = aniversário (sábado ou sexta: não vem no sábado; outros dias: só aviso). Aniversários aparecem só na tela, nunca no papel · Cor do dia = período (azul manhã, laranja tarde, roxo noite) · Contorno vermelho = data extra.
         {can.edit && ' Clique numa célula para incluir ou tirar alguém; o total fica laranja quando foge da sugestão.'}
       </p>
 
@@ -390,12 +399,18 @@ export function SemesterPage() {
               <span className="font-bold">{d.kind === 'extra' ? '' : 'Sáb '}{fmtShort(d.date)}</span>{' '}
               <span className="rounded px-1.5 py-0.5 text-[11px] font-bold text-white" style={{ background: PERIOD_COLOR[periodOf(d.startTime)] }}>{fmtShift(d.startTime, d.endTime)}</span>
               <div className={cn(!names && 'text-red-600')}>{names || 'sem equipe'}</div>
+              {marks.filter((m) => m.saturday === d.date).map((m) => (
+                <div key={m.employeeId} className="flex items-center gap-1 text-xs font-semibold text-red-600">
+                  <Cake className="h-3 w-3" />Aniversário: {view.employees.find((e) => e.id === m.employeeId)?.shortName} ({m.weekday} {fmtShort(m.birthday)}){m.blocks ? ' — folga no sábado' : ''}
+                </div>
+              ))}
             </div>
           );
         })}
       </div>
 
       <VacancyDialog open={vacOpen} onOpenChange={setVacOpen} start={start} />
+      {bdOpen && <BirthdayDialog onClose={() => setBdOpen(false)} />}
       {rulesOpen && <RulesDialog onClose={() => setRulesOpen(false)} onGenerate={generate} start={start} currentTime={common} />}
       <Dialog open={timeOpen} onOpenChange={setTimeOpen}>
         <DialogContent>
@@ -582,6 +597,84 @@ function RulesDialog({ onClose, onGenerate, start, currentTime }: { onClose: () 
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
           <Button onClick={go} disabled={!!err}><Sparkles className="h-4 w-4" />Gerar sugestão</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Cadastro dos aniversários (fica nas configurações do sistema; só aparece na tela). */
+function BirthdayDialog({ onClose }: { onClose: () => void }) {
+  const { s, run } = useSnapshot();
+  const people = s.employees.filter((e) => e.status === 'active').sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const toBr = (mmdd?: string) => (mmdd ? `${mmdd.slice(3)}/${mmdd.slice(0, 2)}` : '');
+  const [vals, setVals] = useState<Record<string, string>>(() =>
+    Object.fromEntries(people.map((e) => [e.id, toBr(s.settings.print.birthdays?.[e.id])])),
+  );
+  const [paste, setPaste] = useState('');
+  const [msg, setMsg] = useState('');
+
+  function recognize() {
+    const found = parseBirthdayList(paste, people);
+    setVals((v) => ({ ...v, ...Object.fromEntries(found.map((f) => [f.employeeId, toBr(f.mmdd)])) }));
+    setMsg(found.length ? `${found.length} colaborador(es) reconhecido(s): ${found.map((f) => f.name.split(' ')[0]).join(', ')}. Quem não está no sistema foi ignorado.` : 'Nenhum nome da lista corresponde aos colaboradores cadastrados.');
+  }
+
+  async function save() {
+    const out: Record<string, string> = {};
+    for (const [id, v] of Object.entries(vals)) {
+      const t = v.trim();
+      if (!t) continue;
+      const m = t.match(/^(\d{1,2})\/(\d{1,2})$/);
+      if (!m || Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[1]) < 1 || Number(m[1]) > 31) {
+        return toast.error(`Data inválida para ${people.find((e) => e.id === id)?.shortName}: use dia/mês, ex.: 08/01.`);
+      }
+      out[id] = `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    }
+    const ok = await run((r) => r.saveSettings({ ...s.settings, print: { ...s.settings.print, birthdays: out } }, s.requirements), 'Aniversários salvos. Gere a sugestão de novo para aplicar as folgas.');
+    if (ok) onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent wide>
+        <DialogHeader>
+          <DialogTitle>Aniversários</DialogTitle>
+          <DialogDescription>
+            No aniversário a pessoa não vem: se cair no sábado, folga nesse sábado; se cair na sexta, folga no sábado seguinte (para poder viajar).
+            Aparecem só na tela — nunca no papel.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="grid gap-5 md:grid-cols-2">
+          <div>
+            <Field label="Colar a lista de aniversariantes" hint="Copie do relatório (nome e dia/mês na mesma linha). Só quem está cadastrado é usado.">
+              <textarea
+                className="h-56 w-full rounded-lg border bg-background p-2 font-mono text-xs"
+                value={paste}
+                onChange={(e) => setPaste(e.target.value)}
+                placeholder={'MARIANA SERRAO DA COSTA   08/01\nEDIANE MACEDO PAZ DE LIMA   20/03'}
+              />
+            </Field>
+            <Button className="mt-2" variant="outline" onClick={recognize} disabled={!paste.trim()}>Reconhecer nomes</Button>
+            {msg && <p className="mt-2 text-sm text-emerald-700">{msg}</p>}
+          </div>
+          <div className="max-h-80 overflow-y-auto rounded-xl border">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-muted text-left text-xs"><tr><th className="px-3 py-1.5">Colaborador</th><th className="w-28 px-3 py-1.5">Dia/mês</th></tr></thead>
+              <tbody>
+                {people.map((e) => (
+                  <tr key={e.id} className="border-t">
+                    <td className="px-3 py-1">{e.fullName}</td>
+                    <td className="px-3 py-1"><Input aria-label={`Aniversário de ${e.shortName}`} className="h-8" placeholder="dd/mm" value={vals[e.id] ?? ''} onChange={(ev) => setVals((v) => ({ ...v, [e.id]: ev.target.value }))} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button onClick={save}><Cake className="h-4 w-4" />Salvar aniversários</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

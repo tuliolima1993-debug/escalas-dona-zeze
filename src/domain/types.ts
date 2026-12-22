@@ -63,6 +63,8 @@ export interface PrintSettings {
   footerText: string; // vazio = sem rodapé
   /** Colaboradores da unidade que NÃO participam da escala de sábado (documento de intervalos 5x2). */
   outsideNames?: string[];
+  /** Aniversários (id do colaborador → "MM-DD"). Só aparecem na tela; nunca no papel. */
+  birthdays?: Record<string, string>;
 }
 
 export interface Settings {

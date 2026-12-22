@@ -3,6 +3,7 @@
  * (mesmas regras: Clonagem, transporte, férias, sábados seguidos). O equilíbrio é feito no semestre
  * inteiro: cada mês considera quantas vezes cada pessoa já foi escalada nos meses anteriores do semestre.
  */
+import { birthdayUnavailability } from './birthdays';
 import { monthStart, saturdaysOfMonth } from './dates';
 import { buildGenerateInput, resultToCommit } from './generate-input';
 import { commitMonth, updateWorkDay, type CommitPayload } from './mutations';
@@ -152,6 +153,7 @@ function enforceMin(prev: Snapshot, start: YM, rules: SemesterRules): Snapshot {
   const isAvail = (id: string, date: ISODate) => {
     const e = s.employees.find((x) => x.id === id)!;
     if (e.admissionDate && date < e.admissionDate) return false;
+    if (birthdayUnavailability(s, date, date).some((u) => u.employeeId === id)) return false;
     return !rules.considerUnavailability || !s.unavailability.some((u) => u.employeeId === id && date >= u.startDate && date <= u.endDate);
   };
   const gap = Math.max(rules.avoidConsecutive ? 2 : 1, rules.minGapWeeks || 0);
