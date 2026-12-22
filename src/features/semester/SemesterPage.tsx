@@ -387,6 +387,46 @@ export function SemesterPage() {
         {can.edit && ' Clique numa célula para incluir ou tirar alguém; o total fica laranja quando foge da sugestão.'}
       </p>
 
+      {marks.some((m) => m.blocks) && (
+        <section className="mt-6" aria-label="Aniversários em sexta ou sábado">
+          <h2 className="mb-1 flex items-center gap-2 text-base font-bold"><Cake className="h-4 w-4 text-red-600" />Aniversários em sexta ou sábado</h2>
+          <p className="mb-2 text-xs text-muted-foreground">Só na tela (não sai no papel). A pessoa deve estar livre no sábado de folga.</p>
+          <div className="overflow-x-auto rounded-xl border bg-card">
+            <table className="w-full text-sm">
+              <thead className="bg-muted text-left text-xs">
+                <tr><th className="px-3 py-2">Colaborador</th><th className="px-3 py-2">Aniversário</th><th className="px-3 py-2">Sábado de folga</th><th className="px-3 py-2">Situação</th></tr>
+              </thead>
+              <tbody>
+                {marks.filter((m) => m.blocks).sort((a, b) => a.birthday.localeCompare(b.birthday)).map((m) => {
+                  const day = days.find((d) => d.date === m.saturday);
+                  const mem = day?.members.find((x) => x.employeeId === m.employeeId);
+                  const name = view.employees.find((e) => e.id === m.employeeId)?.fullName ?? '';
+                  return (
+                    <tr key={m.employeeId + m.saturday} className="border-t">
+                      <td className="px-3 py-2 font-semibold">{name}</td>
+                      <td className="px-3 py-2">{m.weekday === 'sex' ? 'Sexta' : 'Sábado'} {fmtShort(m.birthday)}</td>
+                      <td className="px-3 py-2">Sábado {fmtShort(m.saturday)}</td>
+                      <td className="px-3 py-2">
+                        {mem ? (
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700">✗ Escalado(a): precisa alterar</span>
+                            {can.edit && !day?.locked && (
+                              <Button size="sm" variant="outline" onClick={() => toggle(m.employeeId, m.saturday)}>Tirar deste sábado</Button>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">✓ Livre: não precisa alterar</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <h2 className="mb-2 mt-6 flex items-center gap-2 text-base font-bold"><CalendarRange className="h-4 w-4" />Por semana</h2>
       <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2 xl:grid-cols-3">
         {days.map((d) => {
