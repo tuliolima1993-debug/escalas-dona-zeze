@@ -149,7 +149,29 @@ export function createSupabaseRepository(url: string, anonKey: string): Reposito
       check(await sb.from('unavailability').delete().eq('id', id));
     },
     async saveSettings(s, req) {
-      await rpc('save_settings', { p_settings: s, p_requirements: req });
+      try {
+        await rpc('save_settings', { p_settings: s, p_requirements: req });
+      } catch (e) {
+        // Alguns projetos Supabase bloqueiam "DELETE sem WHERE" dentro da função antiga:
+        // nesse caso grava direto nas tabelas (permitido para administradores pelo RLS).
+        if (!/WHERE clause/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        check(await sb.from('settings').update({
+          org_name: s.orgName,
+          ideal_per_day: s.idealPerDay,
+          max_per_day: s.maxPerDay,
+          start_time: s.startTime,
+          end_time: s.endTime,
+          max_per_month: s.maxPerMonth,
+          avoid_consecutive: s.avoidConsecutive,
+          min_gap_weeks: s.minGapWeeks,
+          balance_priority: s.balancePriority,
+          consider_history_months: s.considerHistoryMonths,
+          print: s.print,
+        }).eq('id', 1));
+        check(await sb.from('activity_requirements').delete().not('skill_id', 'is', null));
+        if (req.length)
+          check(await sb.from('activity_requirements').insert(req.map((r) => ({ skill_id: r.skillId, min_count: r.minCount, mandatory: r.mandatory }))));
+      }
     },
 
     async commitMonth(p) {

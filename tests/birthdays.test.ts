@@ -40,3 +40,9 @@ it('aniversário no domingo: só aviso, no sábado da véspera', () => {
   s.settings.print.birthdays = { 'em-tatiana': '04-25' };
   expect(birthdayMarks(s, '2027-04-01', '2027-04-30')).toEqual([expect.objectContaining({ saturday: '2027-04-24', weekday: 'dom', blocks: false })]);
 });
+
+it('aceita nome da lista incompleto, se for inconfundível', () => {
+  const s = seedSnapshot();
+  const f = parseBirthdayList('EDIANE MACEDO PAZ   20/03\nTATIANA   09/01', s.employees);
+  expect(f.map((x) => x.employeeId)).toEqual(['em-ediane']); // "TATIANA" sozinho é pouco para ter certeza
+});

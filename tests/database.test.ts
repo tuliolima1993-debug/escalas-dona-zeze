@@ -204,3 +204,20 @@ describe('banco de dados (migrations + RLS)', () => {
   });
 });
 
+
+describe('configurações: gravação direta (quando a função antiga é bloqueada)', () => {
+  it('admin grava print (aniversários) e requisitos direto nas tabelas, com filtros', async () => {
+    await as(ADMIN, `update public.settings set print = jsonb_set(print, '{birthdays}', '{"x":"01-08"}') where id = 1`);
+    const r = await as(ADMIN, `select print -> 'birthdays' ->> 'x' as b from public.settings where id = 1`);
+    expect(r[0].b).toBe('01-08');
+    const before = await as(ADMIN, `select skill_id, min_count, mandatory from public.activity_requirements`);
+    await as(ADMIN, `delete from public.activity_requirements where skill_id is not null`);
+    for (const x of before) await as(ADMIN, `insert into public.activity_requirements (skill_id, min_count, mandatory) values ($1, $2, $3)`, [x.skill_id, x.min_count, x.mandatory]);
+    expect((await as(ADMIN, `select count(*)::int as n from public.activity_requirements`))[0].n).toBe(before.length);
+  });
+  it('supervisor não consegue gravar configurações', async () => {
+    await as(SUPER, `update public.settings set print = '{}' where id = 1`);
+    const r = await as(ADMIN, `select print -> 'birthdays' ->> 'x' as b from public.settings where id = 1`);
+    expect(r[0].b).toBe('01-08');
+  });
+});

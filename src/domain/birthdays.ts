@@ -35,7 +35,10 @@ export function parseBirthdayList(text: string, employees: Employee[]) {
     const has = (t: string) => lt.some((x) => x === t || (t.length >= 5 && x.length >= 5 && near(x, t)));
     const cand = employees.filter((e) => {
       const et = tokens(e.fullName);
-      return et.length >= 2 && et[0] === lt[0] && et.every(has);
+      if (et.length < 2 || et[0] !== lt[0]) return false;
+      if (et.every(has)) return true;
+      // nome da lista incompleto (ex.: faltou "JUNIOR"): todas as palavras da lista estão no cadastro, com pelo menos 3 palavras
+      return lt.length >= 3 && lt.every((x) => et.some((t) => t === x || (t.length >= 5 && x.length >= 5 && near(x, t))));
     });
     if (cand.length === 1) found.push({ employeeId: cand[0].id, name: cand[0].fullName, mmdd: `${mo}-${dd}`, source: listName });
   }
