@@ -46,7 +46,7 @@ export function SemesterPage() {
   const [confirmShort, setConfirmShort] = useState(false);
   /** Saídas marcadas em vermelho: quem foi tirado de cada sábado e qual atividade fazia (para quem entrar no lugar). */
   const [removed, setRemoved] = useState<Record<string, { employeeId: string; name: string; activityId: string | null }[]>>({});
-  const view = draft ?? s;
+  const view = useMemo(() => (draft ? { ...draft, settings: s.settings } : s), [draft, s]);
 
   const days = useMemo(() => semesterDays(view, start), [view, startKey]);
   const people = useMemo(
@@ -67,7 +67,9 @@ export function SemesterPage() {
 
   const countOf = (id: string) => days.reduce((n, d) => n + (d.kind !== 'extra' && d.members.some((m) => m.employeeId === id) ? 1 : 0), 0);
   // aniversários: só na tela (nunca no papel)
-  const marks = useMemo(() => (days.length ? birthdayMarks(view, days[0].date, days[days.length - 1].date) : []), [view, days]);
+  // sempre os aniversários salvos (mesmo com um rascunho aberto de antes)
+  const marks = useMemo(() => (days.length ? birthdayMarks({ ...view, settings: s.settings }, days[0].date, days[days.length - 1].date) : []), [view, s.settings, days]);
+  const bdCount = Object.keys(s.settings.print?.birthdays ?? {}).length;
   const markOf = (id: string, date: string) => marks.find((m) => m.employeeId === id && m.saturday === date);
   const unavailable = (id: string, date: string) => {
     const e = view.employees.find((x) => x.id === id);
@@ -204,7 +206,7 @@ export function SemesterPage() {
         actions={
           <>
             <Button variant="outline" onClick={pdf} disabled={!filled}><FileDown className="h-4 w-4" />PDF do semestre</Button>
-            {can.edit && <Button variant="outline" onClick={() => setBdOpen(true)}><Cake className="h-4 w-4" />Aniversários</Button>}
+            {can.edit && <Button variant="outline" onClick={() => setBdOpen(true)}><Cake className="h-4 w-4" />Aniversários{bdCount ? ` (${bdCount})` : ' (nenhum)'}</Button>}
             {can.edit && <Button variant="outline" onClick={() => setVacOpen(true)}><UserPlus className="h-4 w-4" />Vagas a contratar</Button>}
             {can.edit && <Button variant={draft ? 'outline' : 'default'} onClick={() => setRulesOpen(true)}><Sparkles className="h-4 w-4" />{filled ? 'Gerar nova sugestão' : 'Gerar sugestão'}</Button>}
             {draft && <Button variant="ghost" onClick={() => { setDraft(null); setRemoved({}); setReport(null); }}><X className="h-4 w-4" />Descartar</Button>}
