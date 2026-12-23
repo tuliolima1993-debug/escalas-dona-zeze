@@ -15,6 +15,7 @@ import { computeLayout, PT_TO_MM, type Layout, type Paper, type PrintModel } fro
 import { buildPrintModel, headerShiftText, pdfMeasure } from './model';
 import { FOREST, renderPdf } from './pdf';
 import { buildDocModel, renderAttendancePdf, renderIntervalPdf, renderTermPdf } from './docs';
+import { renderTwoMonthsPdf } from './twomonths';
 import { useMonthView } from '../schedule/lookups';
 import { hasErrors } from '@/domain/validate';
 import { CalendarX2 } from 'lucide-react';
@@ -208,7 +209,7 @@ function ScheduleSheet() {
 }
 
 
-type DocKind = 'escala' | 'presenca' | 'termo' | 'intervalos';
+type DocKind = 'escala' | 'doismeses' | 'presenca' | 'termo' | 'intervalos';
 
 /** Lista inicial informada pela coordenação (Unidade do Conde, fora do rodízio de sábado). */
 const DEFAULT_OUTSIDE = [
@@ -225,13 +226,14 @@ export function PrintPage() {
         <TabsRoot value={kind} onValueChange={(v) => setKind(v as DocKind)}>
           <TabsList>
             <TabsTrigger value="escala">Escala (quadro de avisos)</TabsTrigger>
+            <TabsTrigger value="doismeses">2 meses por folha</TabsTrigger>
             <TabsTrigger value="presenca">Lista de presença</TabsTrigger>
             <TabsTrigger value="termo">Termo de ciência</TabsTrigger>
             <TabsTrigger value="intervalos">Intervalos (5x2)</TabsTrigger>
           </TabsList>
         </TabsRoot>
       </div>
-      {kind === 'escala' ? <ScheduleSheet /> : <SupportDoc key={kind} kind={kind} />}
+      {kind === 'escala' ? <ScheduleSheet /> : kind === 'doismeses' ? <TwoMonthsDoc /> : <SupportDoc key={kind} kind={kind} />}
     </div>
   );
 }
@@ -349,6 +351,45 @@ function SupportDoc({ kind }: { kind: 'presenca' | 'termo' | 'intervalos' }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Escala de 2 meses numa folha: mês escolhido em cima e o seguinte embaixo (cartões, só quem vem). */
+function TwoMonthsDoc() {
+  const { s, year, month } = useSnapshot();
+  const [paper, setPaper] = useState<Paper>('A4');
+  const next = month === 12 ? { y: year + 1, m: 1 } : { y: year, m: month + 1 };
+  const pdf = useMemo(
+    () => renderTwoMonthsPdf([buildPrintModel(s, year, month, paper), buildPrintModel(s, next.y, next.m, paper)], paper),
+    [s, year, month, paper],
+  );
+  const url = useMemo(() => URL.createObjectURL(pdf.output('blob')), [pdf]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const fileName = `escala-2-meses-${year}-${String(month).padStart(2, '0')}-${paper}.pdf`;
+  return (
+    <div>
+      <PageHeader
+        title="Escala de 2 meses por folha"
+        description={`${monthLabel(year, month)} na metade de cima e ${monthLabel(next.y, next.m)} na de baixo. Um cartão por sábado, só com quem vem.`}
+        actions={<MonthPicker />}
+      />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <Card className="min-w-0 overflow-hidden bg-slate-100/80 p-3">
+          <iframe title="Prévia da escala de 2 meses" src={url} className="aspect-[297/210] w-full rounded-lg bg-white" />
+        </Card>
+        <div className="space-y-3">
+          <Button className="w-full" size="lg" onClick={() => window.open(url, '_blank')}><Printer />Abrir para imprimir</Button>
+          <Button className="w-full" variant="secondary" size="lg" onClick={() => { pdf.save(fileName); toast.success('PDF gerado.'); }}><FileDown />Baixar PDF</Button>
+          <Card className="space-y-3 p-4 text-sm">
+            <div className="font-semibold">Papel</div>
+            <TabsRoot value={paper} onValueChange={(v) => setPaper(v as Paper)}>
+              <TabsList><TabsTrigger value="A4">A4 paisagem</TabsTrigger><TabsTrigger value="A3">A3 paisagem</TabsTrigger></TabsList>
+            </TabsRoot>
+            <p className="text-xs text-muted-foreground">Para mudar os meses, troque o mês no seletor acima (o primeiro mês fica em cima).</p>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }
